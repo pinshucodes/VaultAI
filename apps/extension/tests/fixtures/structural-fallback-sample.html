@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <title>Universal Web Chat Fallback</title>
+  </head>
+  <body>
+    <header>
+      <h1>Universal Chat Thread</h1>
+    </header>
+    <main>
+      <section aria-label="Conversation thread">
+        <article class="chat-turn-user">
+          <p>What is the primary difference between cooperative and preemptive multitasking?</p>
+        </article>
+        <article class="chat-turn-assistant">
+          <p>In cooperative multitasking, threads yield control voluntarily; in preemptive multitasking, the OS scheduler interrupts threads via timer interrupts.</p>
+          <pre><code class="language-c">void schedule(void) {
+    current_task = get_next_runnable();
+    switch_context(current_task);
+}</code></pre>
+        </article>
+      </section>
+    </main>
+  </body>
+</html>

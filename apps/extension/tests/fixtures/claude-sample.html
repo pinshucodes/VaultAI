@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <title>WXT Side Panel Architecture - Claude</title>
+  </head>
+  <body>
+    <header>
+      <button data-testid="chat-title-button">WXT Side Panel Architecture</button>
+      <button data-testid="model-selector-dropdown">Claude 3.7 Sonnet</button>
+    </header>
+    <main>
+      <div data-test-render-count="1">
+        <div data-testid="user-message">
+          <p>Show a minimal MV3 host permission config in TypeScript for WXT.</p>
+        </div>
+      </div>
+      <div data-test-render-count="2">
+        <div class="font-claude-message" data-testid="chat-message-content">
+          <div class="standard-markdown">
+            <p>Declare only the exact AI domains you support in <code>wxt.config.ts</code>:</p>
+            <pre><span data-testid="code-block-lang">typescript</span><button>Copy</button><code class="language-typescript">export default defineConfig({
+  manifest: {
+    permissions: ['storage', 'sidePanel', 'activeTab'],
+  },
+});</code></pre>
+          </div>
+        </div>
+      </div>
+    </main>
+  </body>
+</html>

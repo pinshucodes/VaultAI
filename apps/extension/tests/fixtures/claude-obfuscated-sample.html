@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <title>Distributed Consensus Invariants - Claude</title>
+  </head>
+  <body>
+    <header>
+      <button data-testid="chat-title-button">Distributed Consensus Invariants</button>
+      <button data-testid="model-selector-dropdown">Claude 3.7 Sonnet</button>
+    </header>
+    <main>
+      <div class="group conversation-turn" data-test-render-count="1">
+        <div class="font-user-custom-obfuscated">
+          <p>Explain the difference between Raft log compaction and snapshotting.</p>
+        </div>
+      </div>
+      <div class="group conversation-turn" data-test-render-count="2">
+        <div class="font-claude-obfuscated-tiempos font-tiempos">
+          <div class="prose standard-markdown">
+            <p>Log compaction discards committed prefix entries while snapshots persist complete state machine images:</p>
+            <pre><span class="code-lang">rust</span><button>Copy</button><code class="language-rust">pub struct SnapshotMetadata {
+    pub last_included_index: u64,
+    pub last_included_term: u64,
+}</code></pre>
+          </div>
+        </div>
+      </div>
+    </main>
+  </body>
+</html>

@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <title>Rate Limiter Token Bucket - DeepSeek</title>
+  </head>
+  <body>
+    <header>
+      <h1 data-testid="chat-title">Rate Limiter Token Bucket</h1>
+      <span data-testid="deepseek-model-badge">DeepSeek-R1</span>
+    </header>
+    <main>
+      <div data-message-role="user" class="ds-message ds-message--user">
+        <div class="ds-message__content">Write a Redis Lua token bucket rate limiter.</div>
+      </div>
+      <div data-message-role="assistant" class="ds-message ds-message--assistant">
+        <div class="ds-think-content" data-testid="thinking-block">
+          <p>We need atomic refill + consume in Redis so concurrent workers cannot race.</p>
+        </div>
+        <div class="ds-markdown">
+          <p>Use an atomic Lua script executed with <code>EVALSHA</code>:</p>
+          <pre><button>Copy</button><code class="language-lua">local tokens = tonumber(redis.call('GET', KEYS[1]) or ARGV[1])
+return tokens</code></pre>
+        </div>
+      </div>
+    </main>
+  </body>
+</html>

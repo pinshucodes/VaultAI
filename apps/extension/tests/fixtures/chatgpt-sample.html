@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <title>PostgreSQL Indexing Strategy - ChatGPT</title>
+  </head>
+  <body>
+    <header>
+      <button data-testid="model-switcher-dropdown-button">GPT-4o</button>
+    </header>
+    <nav>
+      <a aria-current="page" href="/c/6740a9e2-1111-4000-8000-123456789abc">
+        PostgreSQL Indexing Strategy
+      </a>
+    </nav>
+    <main>
+      <article data-testid="conversation-turn-1">
+        <div data-message-author-role="user" data-message-id="msg-u1">
+          <div class="whitespace-pre-wrap">
+            How should I index a Base62 short_code column in PostgreSQL?
+          </div>
+        </div>
+      </article>
+      <article data-testid="conversation-turn-2">
+        <div data-message-author-role="assistant" data-message-id="msg-a1">
+          <div class="markdown prose">
+            <p>Use a unique B-Tree index for exact lookups with O(log n) complexity:</p>
+            <span class="katex">
+              <math><semantics><annotation encoding="application/x-tex">O(\log n)</annotation></semantics></math>
+            </span>
+            <pre><button>Copy code</button><code class="language-sql">CREATE UNIQUE INDEX idx_links_short_code ON links(short_code);</code></pre>
+            <table>
+              <thead>
+                <tr><th>Index Type</th><th>Best For</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>B-Tree</td><td>Equality &amp; range queries</td></tr>
+                <tr><td>Hash</td><td>Equality only</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </article>
+    </main>
+  </body>
+</html>

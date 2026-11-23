@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <title>Lockless Ring Buffer - DeepSeek</title>
+  </head>
+  <body>
+    <header>
+      <h1 data-testid="chat-title">Lockless Ring Buffer</h1>
+      <span data-testid="deepseek-model-badge">DeepSeek-R1</span>
+    </header>
+    <main>
+      <div data-message-role="user" class="ds-message ds-message--user">
+        <div class="ds-message__content">Implement a single-producer single-consumer circular queue in C11.</div>
+      </div>
+      <div data-message-role="assistant" class="ds-message ds-message--assistant">
+        <div class="ds-reasoning-container reasoning-content" data-testid="reasoning-block">
+          <div class="ds-markdown">
+            <p>Analyze memory ordering: write index needs release semantics, read index needs acquire semantics to avoid reordering.</p>
+          </div>
+        </div>
+        <div class="ds-markdown">
+          <p>Here is the Final answer solution using atomic head and tail pointers:</p>
+          <pre><button>Copy</button><code class="language-c">#include &lt;stdatomic.h&gt;
+#include &lt;stdbool.h&gt;
+
+typedef struct {
+    atomic_size_t head;
+    atomic_size_t tail;
+    void *buffer[1024];
+} spsc_queue_t;</code></pre>
+        </div>
+      </div>
+    </main>
+  </body>
+</html>

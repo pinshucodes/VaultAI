@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <title>Shared Architectural Blueprint - ChatGPT</title>
+  </head>
+  <body>
+    <header>
+      <button data-testid="model-switcher-dropdown-button">GPT-4o</button>
+    </header>
+    <nav>
+      <a aria-current="page" href="/share/6740a9e2-1111-4000-8000-123456789abc">
+        Shared Architectural Blueprint
+      </a>
+    </nav>
+    <main>
+      <section aria-label="Conversation">
+        <ol>
+          <li data-message-role="user" data-message-id="share-u1">
+            <div data-message-author-role="user">
+              <div class="whitespace-pre-wrap">
+                Design a high-throughput event streamer in TypeScript with partitioned Kafka consumers.
+              </div>
+            </div>
+          </li>
+          <li data-message-role="assistant" data-message-id="share-a1">
+            <div data-message-author-role="assistant">
+              <div class="markdown prose">
+                <p>Here is an optimized partitioning consumer architecture:</p>
+                <span class="katex">
+                  <math><semantics><annotation encoding="application/x-tex">O(1)</annotation></semantics></math>
+                </span>
+                <pre><button class="copy-button">Copy code</button><code class="language-typescript">export class EventStreamer {
+  async processPartition(partitionId: number): Promise<void> {
+    console.log(`Processing partition ${partitionId}`);
+  }
+}</code></pre>
+                <table>
+                  <thead>
+                    <tr><th>Component</th><th>Role</th></tr>
+                  </thead>
+                  <tbody>
+                    <tr><td>Coordinator</td><td>Rebalance &amp; offset tracking</td></tr>
+                    <tr><td>Worker Pool</td><td>Concurrent message dispatch</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </li>
+        </ol>
+      </section>
+    </main>
+  </body>
+</html>

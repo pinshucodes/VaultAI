@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <title>Quantum Circuit Synthesis - Google Gemini</title>
+  </head>
+  <body>
+    <header>
+      <h1 class="conversation-title">Quantum Circuit Synthesis</h1>
+      <button data-test-id="bard-mode-menu-button">Gemini 2.5 Pro</button>
+    </header>
+    <main>
+      <div class="chat-history">
+        <div class="query-text">
+          <p>How do you implement a controlled Toffoli gate using elementary unitary gates?</p>
+        </div>
+        <div class="response-content">
+          <div class="message-content">
+            <p>Decomposing the Toffoli gate requires 6 CNOT gates and several single-qubit rotations:</p>
+            <span class="katex-display">
+              <math><semantics><annotation encoding="application/x-tex">U = e^{-i H t / \hbar}</annotation></semantics></math>
+            </span>
+            <pre><code class="language-python">from qiskit import QuantumCircuit
+qc = QuantumCircuit(3)
+qc.ccx(0, 1, 2)</code></pre>
+          </div>
+        </div>
+      </div>
+    </main>
+  </body>
+</html>

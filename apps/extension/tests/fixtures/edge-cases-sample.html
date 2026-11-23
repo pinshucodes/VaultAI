@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <title>Edge Case: Nested Fences, Malformed Math &amp; Streaming - ChatGPT</title>
+  </head>
+  <body>
+    <main>
+      <article data-testid="conversation-turn-1">
+        <div data-message-author-role="user" data-message-id="edge-u1">
+          <div class="whitespace-pre-wrap">Show a markdown snippet containing triple backticks and broken math.</div>
+        </div>
+      </article>
+      <article data-testid="conversation-turn-2">
+        <div data-message-author-role="assistant" data-message-id="edge-a1">
+          <div class="markdown prose">
+            <p>Here is a nested Markdown example:</p>
+            <pre><code class="language-markdown">```ts
+const x = 1;
+```</code></pre>
+            <span class="katex"><math><semantics><annotation encoding="application/x-tex"></annotation></semantics></math></span>
+            <p>Valid inline math: <span class="katex"><math><semantics><annotation encoding="application/x-tex">E = mc^2</annotation></semantics></math></span></p>
+          </div>
+        </div>
+      </article>
+      <article data-testid="conversation-turn-3">
+        <!-- Mid-streaming empty assistant container should be ignored cleanly -->
+        <div data-message-author-role="assistant" data-message-id="edge-a2">
+          <div class="markdown prose">   </div>
+        </div>
+      </article>
+    </main>
+  </body>
+</html>

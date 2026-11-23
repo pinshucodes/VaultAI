@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <title>Q3 Research Notes - NotebookLM</title>
+  </head>
+  <body>
+    <header>
+      <h1>Q3 Research Notes</h1>
+      <span data-testid="model-badge">Gemini (NotebookLM)</span>
+    </header>
+    <main>
+      <div class="message-container" data-message-author="user">
+        <div class="message-content">
+          <p>Summarize the key findings from the uploaded Q3 distributed systems paper.</p>
+        </div>
+      </div>
+      <div class="message-container" data-message-author="model">
+        <div class="message-content">
+          <p>The paper demonstrates that Raft consensus latency reduces by 40% using pipeline leader leases:</p>
+          <pre><code class="language-go">func (r *Raft) ProposeLeaseRenewal() error {
+    return r.broadcastHeartbeatWithLease()
+}</code></pre>
+        </div>
+      </div>
+    </main>
+  </body>
+</html>

@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <title>IndexedDB Performance Tuning - Google Gemini</title>
+  </head>
+  <body>
+    <header>
+      <div class="conversation-title">IndexedDB Performance Tuning</div>
+      <button data-test-id="bard-mode-menu-button">Gemini 2.5 Pro</button>
+    </header>
+    <main>
+      <user-query>
+        <div class="query-text">How do I avoid slow full-table scans in Dexie.js?</div>
+      </user-query>
+      <model-response>
+        <message-content>
+          <div class="markdown">
+            <p>Define compound indexes in your Dexie version schema and query with <code>.where()</code>:</p>
+            <pre><button>Copy</button><code class="language-typescript">db.version(1).stores({
+  conversations: 'id, &[platform+externalId], *tags, updatedAt',
+});</code></pre>
+            <div class="katex-display">
+              <math><semantics><annotation encoding="application/x-tex">T(n) = O(\log n)</annotation></semantics></math>
+            </div>
+          </div>
+        </message-content>
+      </model-response>
+    </main>
+  </body>
+</html>
