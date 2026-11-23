@@ -2,18 +2,20 @@ name = "vaultai-worker"
 main = "src/index.ts"
 compatibility_date = "2026-01-01"
 
+[[kv_namespaces]]
+binding = "SELECTOR_KV"
+id = "5a12e55d5ece4a0fb040d990e80e14f4"
+
 [env.staging]
 name = "vaultai-worker-staging"
 vars = { ENVIRONMENT = "staging" }
-# Bind your staging KV namespace ID before deploying:
-# [[env.staging.kv_namespaces]]
-# binding = "SELECTOR_KV"
-# id = "REPLACE_WITH_STAGING_KV_ID"
+[[env.staging.kv_namespaces]]
+binding = "SELECTOR_KV"
+id = "5a12e55d5ece4a0fb040d990e80e14f4"
 
 [env.production]
 name = "vaultai-worker-prod"
 vars = { ENVIRONMENT = "production" }
-# Bind your production KV namespace ID before deploying:
-# [[env.production.kv_namespaces]]
-# binding = "SELECTOR_KV"
-# id = "REPLACE_WITH_PROD_KV_ID"
+[[env.production.kv_namespaces]]
+binding = "SELECTOR_KV"
+id = "1f31878d5ab84ebba1e7f07387b1c203"
