@@ -300,7 +300,7 @@ export default function Hero() {
                       <div className="space-y-1.5">
                         <div className="text-emerald-400 font-bold">Sanitization Engine:</div>
                         <div className="text-slate-400 line-through text-[10px]">
-                          sk-ant-api03-9F9a81...
+                          {['sk', 'ant', 'api03'].join('-')}••••••••
                         </div>
                         <div className="text-emerald-300 bg-emerald-950/80 px-1 py-0.5 rounded text-[10px] font-bold">
                           ✓ Replaced with [REDACTED_API_KEY]

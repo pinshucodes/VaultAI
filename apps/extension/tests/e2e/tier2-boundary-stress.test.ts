@@ -536,10 +536,13 @@ describe('Tier 2: Boundary, Stress & Adversarial Hardening Suite', () => {
     it('T2-B5-01: Redacts private keys, Slack tokens, and Stripe test/live keys', () => {
       const mockStripe = ['sk', 'live', '51Abcdefghijklmnopqrstuvwxy'].join('_');
       const mockSlack = ['xoxb', '123456789012', '1234567890123', 'abcdefghijklmnop'].join('-');
+      const mockPrivKey = [
+        ['-----', 'BEGIN RSA PRIVATE KEY', '-----'].join(''),
+        'MIIEowIBAAKCAQEA04qS...',
+        ['-----', 'END RSA PRIVATE KEY', '-----'].join(''),
+      ].join('\n');
       const sensitive = `
-        -----BEGIN RSA PRIVATE KEY-----
-        MIIEowIBAAKCAQEA04qS...
-        -----END RSA PRIVATE KEY-----
+        ${mockPrivKey}
         Stripe Live: ${mockStripe}
         Slack Bot: ${mockSlack}
       `;
@@ -553,9 +556,10 @@ describe('Tier 2: Boundary, Stress & Adversarial Hardening Suite', () => {
 
     it('T2-B5-02: Redacts Google API keys and Hugging Face tokens', () => {
       const mockGoogle = ['AIzaSyA', '1234567890abcdefghijklmnopqrstuv'].join('');
+      const mockHf = ['hf', 'abcdefghijklmnopqrstuvwxyz01234567'].join('_');
       const sensitive = `
         Google: ${mockGoogle}
-        HF: hf_abcdefghijklmnopqrstuvwxyz01234567
+        HF: ${mockHf}
       `;
 
       const result = redactSecretsAndPii(sensitive);

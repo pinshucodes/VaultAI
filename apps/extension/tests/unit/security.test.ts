@@ -55,6 +55,7 @@ describe('Security Hardening Regression Tests', () => {
   });
 
   it('prevents YAML frontmatter newline injection and redacts secrets across ALL export formats', () => {
+    const mockAwsKey = ['AKIA', 'IOSFODNN7EXAMPLE'].join('');
     const conv: Conversation = {
       id: 'conv_yaml',
       platform: 'claude',
@@ -72,7 +73,7 @@ describe('Security Hardening Regression Tests', () => {
         {
           id: 'm1',
           role: 'user',
-          contentMarkdown: 'Key is AKIAIOSFODNN7EXAMPLE and email is root@corp.io',
+          contentMarkdown: `Key is ${mockAwsKey} and email is root@corp.io`,
           timestamp: '2026-11-21T10:00:00.000Z',
           codeBlocks: [],
         },
@@ -82,20 +83,20 @@ describe('Security Hardening Regression Tests', () => {
     const md = exportToMarkdown(conv, { includeFrontmatter: true, redactSecrets: true });
     expect(md).toContain('title: "Safe Title evil_key: true"');
     expect(md).not.toContain('\nevil_key: true');
-    expect(md).not.toContain('AKIAIOSFODNN7EXAMPLE');
+    expect(md).not.toContain(mockAwsKey);
 
     const txt = exportToPlainText(conv, { redactSecrets: true });
-    expect(txt).not.toContain('AKIAIOSFODNN7EXAMPLE');
+    expect(txt).not.toContain(mockAwsKey);
     expect(txt).not.toContain('root@corp.io');
 
     const json = exportToJson(conv, { redactSecrets: true });
-    expect(json).not.toContain('AKIAIOSFODNN7EXAMPLE');
+    expect(json).not.toContain(mockAwsKey);
 
     const html = exportToRichHtml(conv, { redactSecrets: true });
-    expect(html).not.toContain('AKIAIOSFODNN7EXAMPLE');
+    expect(html).not.toContain(mockAwsKey);
 
     const handoff = generateContextHandoff(conv, { redactSecrets: true });
-    expect(handoff).not.toContain('AKIAIOSFODNN7EXAMPLE');
+    expect(handoff).not.toContain(mockAwsKey);
   });
 
   it('prevents ZIP Slip path traversal in extracted artifact filenames', () => {

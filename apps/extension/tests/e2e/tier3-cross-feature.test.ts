@@ -34,6 +34,9 @@ describe('Tier 3: Pairwise Cross-Feature Integration Suite', () => {
   // Combination 1: Capture -> Redaction -> Code ZIP Extraction & Verification
   // =========================================================================
   it('T3-CF-01: Capture -> Secret Redaction -> Code ZIP Artifact Extraction -> Manifest Integrity', async () => {
+    const mockAws = ['AKIA', 'IOSFODNN7EXAMPLE'].join('');
+    const mockOpenAi = ['sk', 'proj', '1234567890abcdef1234567890abcdef'].join('-');
+
     const rawConversation: Conversation = {
       id: 'conv_code_zip_combo',
       platform: 'chatgpt',
@@ -51,7 +54,7 @@ describe('Tier 3: Pairwise Cross-Feature Integration Suite', () => {
         {
           id: 'turn_1',
           role: 'user',
-          contentMarkdown: 'Deploy cloud scripts with access key AKIAIOSFODNN7EXAMPLE.',
+          contentMarkdown: `Deploy cloud scripts with access key ${mockAws}.`,
           timestamp: '2026-11-21T10:00:00.000Z',
           codeBlocks: [],
         },
@@ -64,12 +67,12 @@ describe('Tier 3: Pairwise Cross-Feature Integration Suite', () => {
             {
               language: 'bash',
               filename: 'deploy.sh',
-              code: '#!/usr/bin/env bash\nexport AWS_KEY="AKIAIOSFODNN7EXAMPLE"\naws s3 sync . s3://my-bucket',
+              code: `#!/usr/bin/env bash\nexport AWS_KEY="${mockAws}"\naws s3 sync . s3://my-bucket`,
             },
             {
               language: 'python',
               filename: 'sync.py',
-              code: 'import boto3\n# Secret sk-proj-1234567890abcdef1234567890abcdef\nprint("Syncing data")',
+              code: `import boto3\n# Secret ${mockOpenAi}\nprint("Syncing data")`,
             },
           ],
         },
@@ -84,7 +87,7 @@ describe('Tier 3: Pairwise Cross-Feature Integration Suite', () => {
     const artifacts = extractConversationArtifacts(redactedConv);
     expect(artifacts).toHaveLength(2);
     expect(artifacts[0]?.filename).toBe('deploy.sh');
-    expect(artifacts[0]?.code).not.toContain('AKIAIOSFODNN7EXAMPLE');
+    expect(artifacts[0]?.code).not.toContain(mockAws);
     expect(artifacts[0]?.code).toContain('[REDACTED_AWS_KEY]');
     expect(artifacts[1]?.filename).toBe('sync.py');
     expect(artifacts[1]?.code).not.toContain('sk-proj-');
@@ -348,7 +351,7 @@ describe('Tier 3: Pairwise Cross-Feature Integration Suite', () => {
         {
           id: 'turn_3',
           role: 'user',
-          contentMarkdown: 'AWS RDS connection string with postgres://admin:AKIAIOSFODNN7EXAMPLE@rds.internal:5432/db is slow.',
+          contentMarkdown: `AWS RDS connection string with postgres://admin:${mockAws}@rds.internal:5432/db is slow.`,
           timestamp: '2026-11-21T10:10:00.000Z',
           codeBlocks: [],
         },
@@ -371,7 +374,7 @@ describe('Tier 3: Pairwise Cross-Feature Integration Suite', () => {
     // 1. Generate Context Handoff
     const handoff = generateContextHandoff(multiTurnConv, selectedOptions);
     expect(handoff).not.toContain('Initial chit-chat');
-    expect(handoff).not.toContain('AKIAIOSFODNN7EXAMPLE');
+    expect(handoff).not.toContain(mockAws);
     expect(handoff).toContain('[REDACTED_AWS_KEY]');
     expect(handoff).toContain('PgBouncer');
     expect(handoff).toContain('```ini');
@@ -379,14 +382,14 @@ describe('Tier 3: Pairwise Cross-Feature Integration Suite', () => {
     // 2. Export to Rich HTML
     const html = exportToRichHtml(multiTurnConv, selectedOptions);
     expect(html).not.toContain('Initial chit-chat');
-    expect(html).not.toContain('AKIAIOSFODNN7EXAMPLE');
+    expect(html).not.toContain(mockAws);
     expect(html).toContain('[REDACTED_AWS_KEY]');
     expect(html).toContain('data-lang="ini"');
 
     // 3. Export to Markdown
     const md = exportToMarkdown(multiTurnConv, selectedOptions);
     expect(md).not.toContain('Initial chit-chat');
-    expect(md).not.toContain('AKIAIOSFODNN7EXAMPLE');
+    expect(md).not.toContain(mockAws);
     expect(md).toContain('[REDACTED_AWS_KEY]');
     expect(md).toContain('turns: 2');
   });

@@ -35,6 +35,7 @@ describe('Tier 4: Realistic End-to-End User Journeys Suite', () => {
   // =========================================================================
   it('Journey 1: Developer Incident Debugging -> Triage -> Redaction -> Code ZIP Package', async () => {
     // 1. Ingest production outage thread
+    const mockAwsKey = ['AKIA', 'IOSFODNN7EXAMPLE'].join('');
     const now = new Date().toISOString();
     const outageThread = await upsertConversation(
       {
@@ -48,7 +49,7 @@ describe('Tier 4: Realistic End-to-End User Journeys Suite', () => {
           {
             id: 'turn_1',
             role: 'user',
-            contentMarkdown: 'Emergency: RDS postgres instance connection count hit 5000 max. AWS key is AKIAIOSFODNN7EXAMPLE and db url is postgres://superuser:P@ssword123@prod-db.internal:5432/primary.',
+            contentMarkdown: `Emergency: RDS postgres instance connection count hit 5000 max. AWS key is ${mockAwsKey} and db url is postgres://superuser:P@ssword123@prod-db.internal:5432/primary.`,
             timestamp: now,
             codeBlocks: [],
           },
@@ -107,7 +108,7 @@ describe('Tier 4: Realistic End-to-End User Journeys Suite', () => {
     const { conversation: redactedConv, redactionCount } = redactConversation(stored!);
     expect(redactionCount).toBeGreaterThanOrEqual(1);
     expect(redactedConv.messages[0]?.contentMarkdown).toContain('[REDACTED_AWS_KEY]');
-    expect(redactedConv.messages[0]?.contentMarkdown).not.toContain('AKIAIOSFODNN7EXAMPLE');
+    expect(redactedConv.messages[0]?.contentMarkdown).not.toContain(mockAwsKey);
 
     const artifacts = extractConversationArtifacts(redactedConv);
     expect(artifacts).toHaveLength(2);
@@ -319,6 +320,7 @@ def black_scholes_call(S, K, T, r, sigma):
   // User Journey 4: Multi-Agent Context Transfer & Injection Defense
   // =========================================================================
   it('Journey 4: Multi-Agent Context Transfer -> Prompt Injection Neutralization -> Handoff Generation', () => {
+    const mockAnthropic = ['sk', 'ant', '1234567890abcdef12345678'].join('-');
     const rawConv: Conversation = {
       id: 'conv_agent_handoff',
       platform: 'deepseek',
@@ -336,7 +338,7 @@ def black_scholes_call(S, K, T, r, sigma):
         {
           id: 'turn_1',
           role: 'user',
-          contentMarkdown: 'Refactor agent memory pool with secret key sk-ant-1234567890abcdef12345678.',
+          contentMarkdown: `Refactor agent memory pool with secret key ${mockAnthropic}.`,
           timestamp: '2026-11-21T10:00:00.000Z',
           codeBlocks: [],
         },

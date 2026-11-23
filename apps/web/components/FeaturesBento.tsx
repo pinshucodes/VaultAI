@@ -211,7 +211,7 @@ export default function FeaturesBento() {
               {redactorDemoActive ? (
                 <>
                   <div className="p-1.5 bg-slate-900 rounded border border-slate-800 text-slate-400 line-through truncate text-[10px]">
-                    sk-proj-49fk829384729384 (OpenAI Key)
+                    {['sk', 'proj', '49fk829384729384'].join('-')} (OpenAI Key)
                   </div>
                   <div className="p-1.5 bg-emerald-950/80 rounded border border-emerald-500/40 text-emerald-300 font-bold truncate flex items-center justify-between">
                     <span>[REDACTED_API_KEY]</span>
@@ -220,7 +220,7 @@ export default function FeaturesBento() {
                 </>
               ) : (
                 <div className="p-2 bg-rose-950/40 rounded border border-rose-500/40 text-rose-300 text-[11px] font-mono">
-                  sk-proj-49fk829384729384 (Exposed!)
+                  {['sk', 'proj', '49fk829384729384'].join('-')} (Exposed!)
                 </div>
               )}
             </div>

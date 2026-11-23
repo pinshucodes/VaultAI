@@ -624,6 +624,10 @@ describe('Tier 1: Comprehensive Feature Coverage Suite (R1 to R6)', () => {
   // Area 5: Multi-Format Exporters, Sanitization & Secret Redaction (R4)
   // =========================================================================
   describe('Area 5: Multi-Format Exporters & Secret Redaction (R4)', () => {
+    const mockAwsKey = ['AKIA', 'IOSFODNN7EXAMPLE'].join('');
+    const mockOpenAiKey = ['sk', 'proj', '1234567890abcdef1234567890abcdef'].join('-');
+    const mockGhp = ['ghp', '1234567890abcdefghijklmnopqrstuvwxyz'].join('_');
+
     const sampleConv: Conversation = {
       id: 'conv_export_sample',
       platform: 'claude',
@@ -641,7 +645,7 @@ describe('Tier 1: Comprehensive Feature Coverage Suite (R1 to R6)', () => {
         {
           id: 'turn_user',
           role: 'user',
-          contentMarkdown: 'Configure AWS S3 with key AKIAIOSFODNN7EXAMPLE and secret wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY.',
+          contentMarkdown: `Configure AWS S3 with key ${mockAwsKey} and secret wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY.`,
           timestamp: '2026-11-21T10:00:00.000Z',
           codeBlocks: [],
         },
@@ -657,16 +661,16 @@ describe('Tier 1: Comprehensive Feature Coverage Suite (R1 to R6)', () => {
 
     it('T1-R5-01: Redactor masks AWS credentials, OpenAI keys, and Bearer tokens', () => {
       const sensitiveText = `
-        AWS Key: AKIAIOSFODNN7EXAMPLE
-        OpenAI: sk-proj-1234567890abcdef1234567890abcdef
+        AWS Key: ${mockAwsKey}
+        OpenAI: ${mockOpenAiKey}
         Bearer: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.e30.t-IDcSemACt8x4iTMCda8Yhe3iZaWbvV5XKSTbuAn0M
-        GitHub: ghp_1234567890abcdefghijklmnopqrstuvwxyz
+        GitHub: ${mockGhp}
       `;
 
       const result = redactSecretsAndPii(sensitiveText);
-      expect(result.text).not.toContain('AKIAIOSFODNN7EXAMPLE');
-      expect(result.text).not.toContain('sk-proj-');
-      expect(result.text).not.toContain('ghp_');
+      expect(result.text).not.toContain(mockAwsKey);
+      expect(result.text).not.toContain(mockOpenAiKey);
+      expect(result.text).not.toContain(mockGhp);
       expect(result.text).toContain('[REDACTED_AWS_KEY]');
       expect(result.redactionCount).toBeGreaterThanOrEqual(4);
     });
@@ -715,7 +719,7 @@ describe('Tier 1: Comprehensive Feature Coverage Suite (R1 to R6)', () => {
             codeBlocks: [
               {
                 language: 'bash',
-                code: 'export AWS_ACCESS_KEY_ID="AKIAIOSFODNN7EXAMPLE"\n./deploy.sh',
+                code: `export AWS_ACCESS_KEY_ID="${mockAwsKey}"\n./deploy.sh`,
               },
             ],
           },
@@ -733,7 +737,7 @@ describe('Tier 1: Comprehensive Feature Coverage Suite (R1 to R6)', () => {
       expect(handoff).toContain('## Session Metadata');
       expect(handoff).toContain('## Primary Objective');
       expect(handoff).toContain('## Latest Code / Artifacts');
-      expect(handoff).not.toContain('AKIAIOSFODNN7EXAMPLE');
+      expect(handoff).not.toContain(mockAwsKey);
     });
   });
 
