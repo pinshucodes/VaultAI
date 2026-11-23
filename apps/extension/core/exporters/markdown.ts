@@ -1,5 +1,6 @@
 import type { Conversation, Message } from '../schema/conversation';
 import { redactConversation, type RedactionOptions } from '../security/redactor';
+import { sanitizeHttpUrl } from '../security/sanitize';
 
 export interface ExportOptions {
   selectedMessageIds?: string[];
@@ -41,9 +42,9 @@ export function buildYamlFrontmatter(
     `title: ${escapeYamlString(conversation.title)}`,
     `platform: ${conversation.platform}`,
     ...(conversation.model ? [`model: ${escapeYamlString(conversation.model)}`] : []),
-    `created_at: ${conversation.createdAt}`,
-    `updated_at: ${conversation.updatedAt}`,
-    `source_url: ${escapeYamlString(conversation.url)}`,
+    `created_at: ${escapeYamlString(conversation.createdAt)}`,
+    `updated_at: ${escapeYamlString(conversation.updatedAt)}`,
+    `source_url: ${escapeYamlString(sanitizeHttpUrl(conversation.url))}`,
     `turns: ${messageCount}`,
     `tags:${tagsYaml}`,
     '---',

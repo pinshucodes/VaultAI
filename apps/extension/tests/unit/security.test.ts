@@ -203,4 +203,95 @@ describe('Security Hardening Regression Tests', () => {
     });
     expect(invalid.success).toBe(false);
   });
+
+  it('redacts Google AI keys, Slack enterprise tokens (xoxe-), and GitLab PATs (glpat-), plus URL query and model', () => {
+    const googleKey = ['AIza', 'SyA_1234567890abcdefghijklmnopqrst'].join('');
+    const slackEnterprise = ['xoxe', '1234567890', 'abcdefghij'].join('-');
+    const gitlabPat = ['glpat', '1234567890abcdefghij'].join('-');
+
+    const conv: Conversation = {
+      id: 'conv_sec_tokens',
+      platform: 'chatgpt',
+      externalId: 'tokens_1',
+      url: `https://chatgpt.com/c/tokens_1?token=${googleKey}`,
+      title: 'Tokens Test',
+      model: `Custom-FineTune-${googleKey}`,
+      folderId: null,
+      tags: ['test', gitlabPat],
+      pinned: false,
+      createdAt: '2026-11-21T10:00:00.000Z',
+      updatedAt: '2026-11-21T10:00:00.000Z',
+      hasCode: false,
+      messages: [
+        {
+          id: 'm1',
+          role: 'user',
+          contentMarkdown: `Google: ${googleKey}, Slack enterprise: ${slackEnterprise}, GitLab: ${gitlabPat}`,
+          timestamp: '2026-11-21T10:00:00.000Z',
+          codeBlocks: [],
+        },
+      ],
+    };
+
+    const md = exportToMarkdown(conv, { redactSecrets: true, includeFrontmatter: true });
+    expect(md).not.toContain(googleKey);
+    expect(md).not.toContain(slackEnterprise);
+    expect(md).not.toContain(gitlabPat);
+    expect(md).toContain('[REDACTED_GOOGLE_API_KEY]');
+    expect(md).toContain('[REDACTED_SLACK_TOKEN]');
+    expect(md).toContain('[REDACTED_GITLAB_TOKEN]');
+  });
+
+  it('sanitizes source_url in YAML frontmatter to prevent javascript: or data: injection', () => {
+    const maliciousConv: Conversation = {
+      id: 'conv_yaml_url',
+      platform: 'claude',
+      externalId: 'yaml_url_1',
+      url: 'javascript:alert("pwned")',
+      title: 'XSS in URL',
+      model: null,
+      folderId: null,
+      tags: [],
+      pinned: false,
+      createdAt: '2026-11-21T10:00:00.000Z',
+      updatedAt: '2026-11-21T10:00:00.000Z',
+      hasCode: false,
+      messages: [],
+    };
+
+    const md = exportToMarkdown(maliciousConv, { includeFrontmatter: true });
+    expect(md).toContain('source_url: "#"');
+    expect(md).not.toContain('javascript:alert');
+  });
+
+  it('redacts Perplexity API keys (pplx-...) in message body and title', () => {
+    const pplxKey = ['pplx', '1234567890abcdef1234567890abcdef1234'].join('-');
+    const conv: Conversation = {
+      id: 'conv_pplx_key',
+      platform: 'perplexity',
+      externalId: 'pplx_1',
+      url: 'https://www.perplexity.ai/search/pplx_1',
+      title: `Perplexity Key ${pplxKey}`,
+      model: 'sonar-reasoning',
+      folderId: null,
+      tags: ['perplexity'],
+      pinned: false,
+      createdAt: '2026-11-21T10:00:00.000Z',
+      updatedAt: '2026-11-21T10:00:00.000Z',
+      hasCode: false,
+      messages: [
+        {
+          id: 'm1',
+          role: 'user',
+          contentMarkdown: `My key is ${pplxKey} please verify`,
+          timestamp: '2026-11-21T10:00:00.000Z',
+          codeBlocks: [],
+        },
+      ],
+    };
+
+    const md = exportToMarkdown(conv, { redactSecrets: true, includeFrontmatter: true });
+    expect(md).not.toContain(pplxKey);
+    expect(md).toContain('[REDACTED_PERPLEXITY_KEY]');
+  });
 });

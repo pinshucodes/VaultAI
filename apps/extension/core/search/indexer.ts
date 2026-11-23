@@ -43,6 +43,9 @@ export const MINISEARCH_OPTIONS: Options<IndexedDocument> = {
 
 export function toIndexedDoc(conversation: Conversation): IndexedDocument {
   const extraCodeParts: string[] = [];
+  if (conversation.model) {
+    extraCodeParts.push(conversation.model);
+  }
   for (const m of conversation.messages) {
     for (const b of m.codeBlocks) {
       if (b.filename && !m.contentMarkdown.includes(b.filename)) {
@@ -72,6 +75,7 @@ export class VaultSearchEngine {
   private lastLoadedTimestamp: string | null = null;
   private persistTimer: ReturnType<typeof setTimeout> | null = null;
   private pendingPersistResolvers: Array<() => void> = [];
+  private loadingPromise: Promise<MiniSearch<IndexedDocument>> | null = null;
 
   constructor(database: VaultDatabase = db) {
     this.database = database;
@@ -83,36 +87,48 @@ export class VaultSearchEngine {
       return this.index;
     }
 
-    let saved: MetaRecord | undefined;
-    try {
-      saved = (await this.database.meta.get(INDEX_META_KEY)) as MetaRecord | undefined;
-    } catch (err) {
-      if (isDatabaseClosedError(err) && this.index) {
-        return this.index;
-      }
-      throw err;
+    if (this.loadingPromise) {
+      return this.loadingPromise;
     }
 
-    if (this.index && this.lastLoadedTimestamp) {
-      if (!saved || !saved.updatedAt || saved.updatedAt <= this.lastLoadedTimestamp) {
-        return this.index;
-      }
-    }
-
-    if (saved && typeof saved.value === 'string') {
+    this.loadingPromise = (async () => {
       try {
-        this.index = MiniSearch.loadJSON<IndexedDocument>(
-          saved.value,
-          MINISEARCH_OPTIONS,
-        );
-        this.lastLoadedTimestamp = saved.updatedAt ?? new Date().toISOString();
-        return this.index;
-      } catch {
-        // Fall through to clean rebuild if serialized format changed
-      }
-    }
+        let saved: MetaRecord | undefined;
+        try {
+          saved = (await this.database.meta.get(INDEX_META_KEY)) as MetaRecord | undefined;
+        } catch (err) {
+          if (isDatabaseClosedError(err) && this.index) {
+            return this.index;
+          }
+          throw err;
+        }
 
-    return this.rebuildIndex();
+        if (this.index && this.lastLoadedTimestamp) {
+          if (!saved || !saved.updatedAt || saved.updatedAt <= this.lastLoadedTimestamp) {
+            return this.index;
+          }
+        }
+
+        if (saved && typeof saved.value === 'string') {
+          try {
+            this.index = MiniSearch.loadJSON<IndexedDocument>(
+              saved.value,
+              MINISEARCH_OPTIONS,
+            );
+            this.lastLoadedTimestamp = saved.updatedAt ?? new Date().toISOString();
+            return this.index;
+          } catch {
+            // Fall through to clean rebuild if serialized format changed
+          }
+        }
+
+        return await this.rebuildIndex();
+      } finally {
+        this.loadingPromise = null;
+      }
+    })();
+
+    return this.loadingPromise;
   }
 
   async rebuildIndex(): Promise<MiniSearch<IndexedDocument>> {

@@ -649,4 +649,61 @@ describe('MiniSearch Offline Indexer & Snapshot Persistence (W3-03)', () => {
     expect(mathResults).toHaveLength(1);
     expect(mathResults[0]?.id).toBe(mathDoc.conversation.id);
   });
+
+  it('coalesces concurrent ensureLoaded() calls into a single loading promise', async () => {
+    const testDb = new VaultDatabase(`vaultai_coalesce_${Math.random().toString(36).slice(2)}`);
+    const engine = new VaultSearchEngine(testDb);
+
+    // Call ensureLoaded() simultaneously multiple times
+    const [p1, p2, p3] = await Promise.all([
+      engine.ensureLoaded(),
+      engine.ensureLoaded(),
+      engine.ensureLoaded(),
+    ]);
+
+    expect(p1).toBe(p2);
+    expect(p2).toBe(p3);
+  });
+
+  it('preserves invalid operator prefixes and empty parameters in freeText search', () => {
+    const parsedInvalidPlatform = parseSearchQuery('platform:mysuperai test');
+    expect(parsedInvalidPlatform.platform).toBeUndefined();
+    expect(parsedInvalidPlatform.freeText).toContain('platform:mysuperai');
+    expect(parsedInvalidPlatform.freeText).toContain('test');
+
+    const parsedEmptyTag = parseSearchQuery('tag: hello');
+    expect(parsedEmptyTag.tag).toBeUndefined();
+    expect(parsedEmptyTag.freeText).toContain('tag:');
+    expect(parsedEmptyTag.freeText).toContain('hello');
+  });
+
+  it('indexes and matches conversations by model badge', async () => {
+    const localDb = new VaultDatabase(`vaultai_model_${Math.random().toString(36).slice(2)}`);
+    const engine = new VaultSearchEngine(localDb);
+    const now = new Date().toISOString();
+
+    const sonnetConv = await upsertConversation(
+      {
+        platform: 'claude',
+        externalId: 'sonnet_test',
+        url: 'https://claude.ai/chat/sonnet_test',
+        title: 'Algorithms Overview',
+        model: 'Claude 3.7 Sonnet Reasoning',
+        hasCode: false,
+        messages: [{ id: 'm1', role: 'user', contentMarkdown: 'Explain quicksort', timestamp: now, codeBlocks: [] }],
+      },
+      localDb,
+    );
+    await engine.upsertDocument(sonnetConv.conversation, { immediate: true });
+
+    // Search for model name term
+    const results = await engine.search('Sonnet');
+    expect(results).toHaveLength(1);
+    expect(results[0]?.id).toBe(sonnetConv.conversation.id);
+
+    // Exact phrase filter on model
+    const exactResults = await engine.search('"3.7 Sonnet"');
+    expect(exactResults).toHaveLength(1);
+    expect(exactResults[0]?.id).toBe(sonnetConv.conversation.id);
+  });
 });

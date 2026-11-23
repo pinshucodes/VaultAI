@@ -360,4 +360,30 @@ describe('Dexie Local Vault Repository (W1-03 & W3-02)', () => {
       (testDb.conversations as unknown as { orderBy: unknown }).orderBy = originalOrderBy;
     }
   });
+
+  it('handles rapid concurrent upsertConversation calls for the same conversation without ConstraintError', async () => {
+    const now = new Date().toISOString();
+    const input = {
+      platform: 'claude' as const,
+      externalId: 'concurrent-race-1',
+      url: 'https://claude.ai/chat/concurrent-race-1',
+      title: 'Concurrent Race Test',
+      model: 'Claude 3.7 Sonnet',
+      hasCode: false,
+      messages: [{ id: 'm1', role: 'user' as const, contentMarkdown: 'Race', timestamp: now, codeBlocks: [] }],
+    };
+
+    const results = await Promise.all([
+      upsertConversation(input, testDb),
+      upsertConversation({ ...input, title: 'Concurrent Race Update 1' }, testDb),
+      upsertConversation({ ...input, title: 'Concurrent Race Update 2' }, testDb),
+    ]);
+
+    expect(results).toHaveLength(3);
+    const count = await testDb.conversations
+      .where('[platform+externalId]')
+      .equals(['claude', 'concurrent-race-1'])
+      .count();
+    expect(count).toBe(1);
+  });
 });

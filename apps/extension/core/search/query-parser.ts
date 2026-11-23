@@ -37,20 +37,26 @@ export function parseSearchQuery(rawQuery: string): ParsedSearchQuery {
     if (lower.startsWith('platform:')) {
       const val = lower.slice('platform:'.length);
       const parsed = PlatformIdSchema.safeParse(val);
-      if (parsed.success) result.platform = parsed.data;
-      continue;
+      if (parsed.success) {
+        result.platform = parsed.data;
+        continue;
+      }
     }
 
     if (lower.startsWith('tag:')) {
       const val = lower.slice('tag:'.length).replace(/^#/, '');
-      if (val) result.tag = val;
-      continue;
+      if (val) {
+        result.tag = val;
+        continue;
+      }
     }
 
     if (lower.startsWith('lang:')) {
       const val = lower.slice('lang:'.length);
-      if (val) result.language = val;
-      continue;
+      if (val) {
+        result.language = val;
+        continue;
+      }
     }
 
     if (lower === 'has:code') {
@@ -114,6 +120,7 @@ export function matchesParsedOperators(
   if (parsed.exactPhrases.length > 0 || parsed.excludedTerms.length > 0) {
     const haystack = [
       conversation.title,
+      conversation.model ?? '',
       conversation.tags.join(' '),
       ...conversation.messages.map((m) => m.contentMarkdown),
       ...conversation.messages.flatMap((m) =>

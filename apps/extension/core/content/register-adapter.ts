@@ -14,6 +14,19 @@ import { initContentEnhancements } from './quick-save';
  * 2. Loads cached passive remote selector overrides before every extraction.
  */
 export function registerPlatformContentScript(adapter: PlatformAdapter): void {
+  // Prevent duplicate execution across child frames or re-injections
+  if (typeof window !== 'undefined') {
+    if (window.top !== window.self) {
+      return;
+    }
+    const win = window as unknown as Record<string, boolean>;
+    const flag = `__VAULTAI_CONTENT_SCRIPT_${adapter.platform.toUpperCase()}__`;
+    if (win[flag]) {
+      return;
+    }
+    win[flag] = true;
+  }
+
   void initContentEnhancements(adapter);
 
   chrome.runtime.onMessage.addListener(

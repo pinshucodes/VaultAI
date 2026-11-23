@@ -82,13 +82,17 @@ function mountQuickSaveButton(onSave: () => Promise<void>): void {
 }
 
 export async function initContentEnhancements(adapter: PlatformAdapter): Promise<void> {
-  chrome.runtime.onMessage.addListener((message: VaultMessage, sender) => {
-    if (!sender.id || sender.id !== chrome.runtime.id) return false;
-    if (message?.type === 'START_MANUAL_PICKER') {
-      startManualContainerPicker(adapter.platform);
-    }
-    return false;
-  });
+  chrome.runtime.onMessage.addListener(
+    (message: VaultMessage, sender, sendResponse: (res: { ok: boolean }) => void) => {
+      if (!sender.id || sender.id !== chrome.runtime.id) return false;
+      if (message?.type === 'START_MANUAL_PICKER') {
+        startManualContainerPicker(adapter.platform);
+        sendResponse?.({ ok: true });
+        return false;
+      }
+      return false;
+    },
+  );
 
   const settings = await getSettings();
 
@@ -147,8 +151,15 @@ export async function initContentEnhancements(adapter: PlatformAdapter): Promise
       observer.disconnect();
     };
 
+    const handleNavigation = () => {
+      if (debounceTimer) {
+        clearTimeout(debounceTimer);
+        debounceTimer = null;
+      }
+    };
+
     window.addEventListener('beforeunload', cleanupObserver, { once: true });
     window.addEventListener('pagehide', cleanupObserver, { once: true });
-    window.addEventListener('popstate', cleanupObserver, { once: true });
+    window.addEventListener('popstate', handleNavigation);
   }
 }

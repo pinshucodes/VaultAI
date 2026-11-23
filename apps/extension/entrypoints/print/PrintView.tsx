@@ -103,7 +103,7 @@ export function renderMarkdownWithKatex(md: string): string {
 
   let html = blocks.filter(Boolean).join('\n');
   placeholders.forEach((content, idx) => {
-    html = html.replace(`@@VAULT_${nonce}_${idx}@@`, content);
+    html = html.replace(`@@VAULT_${nonce}_${idx}@@`, () => content);
   });
   return html;
 }
@@ -221,7 +221,7 @@ export function PrintView() {
             {conversation.model ? ` · ${conversation.model}` : ''} ·{' '}
             {new Date(conversation.updatedAt).toLocaleDateString()} ·{' '}
             <a href={sanitizeHttpUrl(conversation.url)} rel="noreferrer">
-              {conversation.url}
+              {sanitizeHttpUrl(conversation.url)}
             </a>
           </div>
         </header>

@@ -28,7 +28,7 @@ export function exportToPlainText(
   const header = [
     conversation.title,
     `Platform: ${conversation.platform.toUpperCase()}${conversation.model ? ` (${conversation.model})` : ''}`,
-    `Source: ${conversation.url}`,
+    `Source: ${sanitizeHttpUrl(conversation.url)}`,
     `Captured: ${conversation.updatedAt}`,
     '',
   ].join('\n');
@@ -54,6 +54,7 @@ export function exportToJson(
   );
   const payload = {
     ...conversation,
+    url: sanitizeHttpUrl(conversation.url),
     messages,
     exportedAt: new Date().toISOString(),
   };
@@ -65,7 +66,8 @@ function escapeHtml(raw: string): string {
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 function markdownToBasicHtml(md: string): string {

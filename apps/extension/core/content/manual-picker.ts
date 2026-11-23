@@ -8,6 +8,24 @@ import type { CapturedConversationInput, PlatformId } from '../schema/conversati
 
 const OVERLAY_HOST_ID = 'vaultai-manual-picker-host';
 
+export function extractManualExternalId(platform: PlatformId, href: string): string {
+  const cleanUrl = href.replace(/[?#].*$/, '').replace(/\/+$/, '');
+  const idPatterns: Record<PlatformId, RegExp> = {
+    chatgpt: /\/(?:c|uc|share)\/([a-zA-Z0-9_-]+)/,
+    claude: /\/(?:chat|share)\/([a-zA-Z0-9_-]+)/,
+    gemini: /\/(?:app|share)\/([a-zA-Z0-9_-]+)/,
+    deepseek: /\/(?:(?:a\/)?chat(?:\/s)?|share)\/([a-zA-Z0-9_-]+)/,
+    perplexity: /\/search\/([a-zA-Z0-9_-]+)/,
+    grok: /\/chat\/([a-zA-Z0-9_-]+)/,
+    notebooklm: /\/notebook\/([a-zA-Z0-9_-]+)/,
+  };
+  const match = cleanUrl.match(idPatterns[platform] ?? /^$/);
+  if (match?.[1]) {
+    return match[1];
+  }
+  return `manual_${encodeURIComponent(cleanUrl)}`;
+}
+
 /**
  * Interactive fallback DOM container picker (zero innerHTML usage).
  */
@@ -91,10 +109,29 @@ export function startManualContainerPicker(platform: PlatformId): void {
 
   let currentTarget: Element | null = null;
 
+  const updateHighlight = () => {
+    if (!currentTarget) {
+      highlight.style.display = 'none';
+      return;
+    }
+    const rect = currentTarget.getBoundingClientRect();
+    highlight.style.display = 'block';
+    highlight.style.top = `${rect.top}px`;
+    highlight.style.left = `${rect.left}px`;
+    highlight.style.width = `${rect.width}px`;
+    highlight.style.height = `${rect.height}px`;
+  };
+
+  const onScroll = () => {
+    updateHighlight();
+  };
+
   const cleanup = () => {
     document.removeEventListener('mousemove', onMouseMove, true);
     document.removeEventListener('click', onClick, true);
     document.removeEventListener('keydown', onKeyDown, true);
+    window.removeEventListener('scroll', onScroll, true);
+    window.removeEventListener('beforeunload', cleanup);
     host.remove();
   };
 
@@ -104,12 +141,7 @@ export function startManualContainerPicker(platform: PlatformId): void {
     const target = (path[0] as Element | null) ?? (event.target as Element | null);
     if (!target || target === host || host.contains(target)) return;
     currentTarget = target;
-    const rect = target.getBoundingClientRect();
-    highlight.style.display = 'block';
-    highlight.style.top = `${rect.top}px`;
-    highlight.style.left = `${rect.left}px`;
-    highlight.style.width = `${rect.width}px`;
-    highlight.style.height = `${rect.height}px`;
+    updateHighlight();
   };
 
   const onKeyDown = (event: KeyboardEvent) => {
@@ -129,6 +161,7 @@ export function startManualContainerPicker(platform: PlatformId): void {
     }
     event.preventDefault();
     event.stopPropagation();
+    event.stopImmediatePropagation?.();
 
     const target = currentTarget ?? (event.target as Element | null);
     cleanup();
@@ -154,7 +187,7 @@ export function startManualContainerPicker(platform: PlatformId): void {
 
     const payload: CapturedConversationInput = {
       platform,
-      externalId: `manual_${Date.now()}`,
+      externalId: extractManualExternalId(platform, window.location.href),
       url: window.location.href,
       title: document.title || `Manual ${platform.toUpperCase()} Capture`,
       model: null,
@@ -163,14 +196,20 @@ export function startManualContainerPicker(platform: PlatformId): void {
       messages,
     };
 
-    void (chrome.runtime.sendMessage({
-      type: 'UPSERT_CONVERSATION_DIRECT',
-      payload,
-    } satisfies VaultMessage) as Promise<CaptureActiveTabResponse | ErrorResponse>);
+    chrome.runtime
+      .sendMessage({
+        type: 'UPSERT_CONVERSATION_DIRECT',
+        payload,
+      } satisfies VaultMessage)
+      .catch((err) => {
+        console.warn('[VaultAI] Manual pick direct upsert encountered error:', err);
+      });
   };
 
   cancelBtn.addEventListener('click', cleanup);
   document.addEventListener('mousemove', onMouseMove, true);
   document.addEventListener('click', onClick, true);
   document.addEventListener('keydown', onKeyDown, true);
+  window.addEventListener('scroll', onScroll, { capture: true, passive: true });
+  window.addEventListener('beforeunload', cleanup, { once: true });
 }

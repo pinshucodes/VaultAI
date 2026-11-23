@@ -14,6 +14,7 @@ import { geminiAdapter } from '@/core/adapters/gemini';
 import { grokAdapter } from '@/core/adapters/grok';
 import { notebooklmAdapter } from '@/core/adapters/notebooklm';
 import { perplexityAdapter } from '@/core/adapters/perplexity';
+import { extractManualExternalId } from '@/core/content/manual-picker';
 import { htmlElementToMarkdown } from '@/core/normalizer/markdown';
 
 function loadFixtureDocument(filename: string): Document {
@@ -724,5 +725,38 @@ describe('Adversarial Hardening: Quoted Roles & DeepSeek Multi-Block (Iteration 
     const nbDoc = parseHtml('<html><head><title>Notebook</title></head><body><div class="user-message"><p>Q</p></div><div class="model-message"><p>A</p></div></body></html>');
     const nbMeta = notebooklmAdapter.getMetadata(nbDoc, 'https://notebooklm.google.com/notebook/nb-12345?authuser=1#notes');
     expect(nbMeta.externalId).toBe('nb-12345');
+  });
+
+  it('extractManualExternalId resolves deterministic thread IDs across all supported platforms', () => {
+    expect(extractManualExternalId('chatgpt', 'https://chatgpt.com/c/chatgpt-thread-1?model=4o')).toBe('chatgpt-thread-1');
+    expect(extractManualExternalId('claude', 'https://claude.ai/chat/claude-thread-2#bottom')).toBe('claude-thread-2');
+    expect(extractManualExternalId('gemini', 'https://gemini.google.com/app/gemini-thread-3')).toBe('gemini-thread-3');
+    expect(extractManualExternalId('deepseek', 'https://chat.deepseek.com/a/chat/s/deepseek-thread-4')).toBe('deepseek-thread-4');
+    expect(extractManualExternalId('perplexity', 'https://www.perplexity.ai/search/pplx-thread-5')).toBe('pplx-thread-5');
+    expect(extractManualExternalId('grok', 'https://grok.com/chat/grok-thread-6')).toBe('grok-thread-6');
+    expect(extractManualExternalId('notebooklm', 'https://notebooklm.google.com/notebook/nb-thread-7')).toBe('nb-thread-7');
+
+    // Fallback when path does not match standard pattern
+    expect(extractManualExternalId('chatgpt', 'https://chatgpt.com/')).toBe('manual_https%3A%2F%2Fchatgpt.com');
+  });
+
+  it('extractStructuralFallback extracts turns from custom div[class*="message"] structures', () => {
+    const html = `
+      <div id="custom-chat-app">
+        <div class="chat-item user-message">
+          <p>What is idempotency?</p>
+        </div>
+        <div class="chat-item assistant-message">
+          <p>An operation is idempotent if applying it multiple times produces the same result.</p>
+        </div>
+      </div>
+    `;
+    const doc = parseHtml(html);
+    const turns = extractStructuralFallback(doc);
+    expect(turns).toHaveLength(2);
+    expect(turns[0]?.role).toBe('user');
+    expect(turns[0]?.contentMarkdown).toContain('What is idempotency?');
+    expect(turns[1]?.role).toBe('assistant');
+    expect(turns[1]?.contentMarkdown).toContain('produces the same result');
   });
 });

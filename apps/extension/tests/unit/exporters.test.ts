@@ -5,6 +5,7 @@ import {
   exportToRichHtml,
 } from '@/core/exporters/formats';
 import { exportToMarkdown, slugifyFilename } from '@/core/exporters/markdown';
+import { renderMarkdownWithKatex } from '@/entrypoints/print/PrintView';
 import type { Conversation } from '@/core/schema/conversation';
 
 const SAMPLE_CONVERSATION: Conversation = {
@@ -129,5 +130,40 @@ describe('Multi-Format Exporters & Selective Turn Picker (W2-03, W2-04)', () => 
     // Adjacent code block must be cleanly converted to <pre><code data-lang="typescript">
     expect(html).toContain('<pre><code data-lang="typescript">');
     expect(html).not.toContain('&lt;pre&gt;&lt;code');
+  });
+
+  it('sanitizes external URLs in Plain Text and JSON exports to prevent javascript: or data: injection', () => {
+    const maliciousConv: Conversation = {
+      ...SAMPLE_CONVERSATION,
+      url: 'javascript:alert("pwned")',
+    };
+
+    const txt = exportToPlainText(maliciousConv);
+    expect(txt).toContain('Source: #');
+    expect(txt).not.toContain('javascript:alert');
+
+    const jsonStr = exportToJson(maliciousConv);
+    const parsed = JSON.parse(jsonStr) as Conversation;
+    expect(parsed.url).toBe('#');
+    expect(jsonStr).not.toContain('javascript:alert');
+  });
+
+  it('renderMarkdownWithKatex preserves $$, $1, $&, and $` without String.replace backreference expansion', () => {
+    const mdWithDollarPatterns = [
+      'Here is a code block with dollar patterns:',
+      '```bash',
+      'echo $$',
+      'arg1=$1',
+      'match=$&',
+      '```',
+      '',
+      'Formula: $$\\sum_{i=1}^n x_i = 100$$',
+    ].join('\n');
+
+    const rendered = renderMarkdownWithKatex(mdWithDollarPatterns);
+    expect(rendered).toContain('echo $$');
+    expect(rendered).toContain('arg1=$1');
+    expect(rendered).toContain('match=$&');
+    expect(rendered).toContain('katex');
   });
 });

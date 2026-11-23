@@ -15,12 +15,12 @@ function getComposerText(el: HTMLElement): string {
 
 function replaceSlashCommand(el: HTMLElement, replacement: string): void {
   if (el instanceof HTMLTextAreaElement) {
-    el.value = el.value.replace(/\/[a-z0-9_-]*$/i, replacement);
+    el.value = el.value.replace(/\/[a-z0-9_-]*$/i, () => replacement);
     el.dispatchEvent(new Event('input', { bubbles: true }));
     return;
   }
   const current = el.textContent ?? '';
-  el.textContent = current.replace(/\/[a-z0-9_-]*$/i, replacement);
+  el.textContent = current.replace(/\/[a-z0-9_-]*$/i, () => replacement);
   el.dispatchEvent(new Event('input', { bubbles: true }));
 }
 

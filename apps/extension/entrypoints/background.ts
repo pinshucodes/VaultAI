@@ -45,7 +45,11 @@ export function formatTabMessagingError(err: unknown, defaultMessage: string): s
           'message' in err &&
           typeof (err as { message: unknown }).message === 'string'
         ? (err as { message: string }).message
-        : null;
+        : typeof err === 'string' &&
+            (/could not establish connection/i.test(err) ||
+              /receiving end does not exist/i.test(err))
+          ? err
+          : null;
 
   if (message) {
     if (
@@ -157,7 +161,8 @@ export default bgEntrypoint(() => {
         void (async () => {
           try {
             // Verify sender tab origin matches claimed platform to prevent spoofed upserts
-            const senderPlatform = detectSupportedPlatform(sender.tab?.url);
+            const senderUrl = sender.tab?.url ?? sender.url;
+            const senderPlatform = detectSupportedPlatform(senderUrl);
             if (!senderPlatform || senderPlatform !== message.payload?.platform) {
               sendResponse({
                 ok: false,

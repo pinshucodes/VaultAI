@@ -70,6 +70,30 @@ export function isDatabaseClosedError(err: unknown): boolean {
   return false;
 }
 
+export function isConstraintError(err: unknown): boolean {
+  if (!err) return false;
+  if (typeof err === 'string') {
+    return /constraint/i.test(err);
+  }
+  if (typeof err === 'object') {
+    const e = err as {
+      name?: string;
+      inner?: unknown;
+      message?: string;
+    };
+    if (
+      e.name === 'ConstraintError' ||
+      (typeof e.message === 'string' && /constraint/i.test(e.message))
+    ) {
+      return true;
+    }
+    if (e.inner && isConstraintError(e.inner)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function handleStorageError(err: unknown): never {
   if (isQuotaExceededError(err)) {
     throw new Error(STORAGE_QUOTA_ERROR_MESSAGE);
@@ -158,8 +182,31 @@ export async function upsertConversation(
         messages: parsed.messages,
       });
 
-      await database.conversations.add(created);
-      return { conversation: created, isNew: true };
+      try {
+        await database.conversations.add(created);
+        return { conversation: created, isNew: true };
+      } catch (addErr) {
+        if (isConstraintError(addErr)) {
+          const reloaded = await database.conversations
+            .where('[platform+externalId]')
+            .equals([parsed.platform, parsed.externalId])
+            .first();
+          if (reloaded) {
+            const updated = ConversationSchema.parse({
+              ...reloaded,
+              url: parsed.url,
+              title: parsed.title || reloaded.title,
+              model: parsed.model ?? reloaded.model,
+              hasCode,
+              messages: parsed.messages,
+              updatedAt: now,
+            });
+            await database.conversations.put(updated);
+            return { conversation: updated, isNew: false };
+          }
+        }
+        throw addErr;
+      }
     });
   } catch (err) {
     handleStorageError(err);

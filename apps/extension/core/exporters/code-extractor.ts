@@ -1,7 +1,7 @@
 import JSZip from 'jszip';
 import type { Conversation } from '../schema/conversation';
 import { redactConversation, type RedactionOptions } from '../security/redactor';
-import { sanitizeArchiveFilename } from '../security/sanitize';
+import { sanitizeArchiveFilename, sanitizeHttpUrl } from '../security/sanitize';
 import { slugifyFilename } from './markdown';
 
 export interface ExtractArtifactsOptions {
@@ -131,7 +131,7 @@ export async function buildArtifactsZipBlob(
   const manifest = {
     title: conversation.title,
     platform: conversation.platform,
-    sourceUrl: conversation.url,
+    sourceUrl: sanitizeHttpUrl(conversation.url),
     extractedAt: new Date().toISOString(),
     files: items.map((a) => ({
       filename: a.filename,

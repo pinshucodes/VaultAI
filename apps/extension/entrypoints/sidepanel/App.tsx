@@ -136,11 +136,14 @@ export function App() {
 
     const handleTabActivated = () => {
       setErrorMessage(null);
+      setStatusMessage(null);
       void refreshTabStatus();
     };
 
     const handleTabUpdated = (_tabId: number, changeInfo: chrome.tabs.TabChangeInfo) => {
       if (changeInfo.status === 'complete' || changeInfo.url) {
+        setErrorMessage(null);
+        setStatusMessage(null);
         void refreshTabStatus();
       }
     };
@@ -199,13 +202,19 @@ export function App() {
 
   const handleManualPick = async () => {
     setErrorMessage(null);
-    const res = (await chrome.runtime.sendMessage({
-      type: 'START_MANUAL_PICKER',
-    } satisfies VaultMessage)) as AckResponse | ErrorResponse;
-    if (!res?.ok) {
-      setErrorMessage(res?.error ?? 'Could not start manual picker.');
-    } else {
-      setStatusMessage('Manual picker active — click a chat container on the page.');
+    try {
+      const res = (await chrome.runtime.sendMessage({
+        type: 'START_MANUAL_PICKER',
+      } satisfies VaultMessage)) as AckResponse | ErrorResponse;
+      if (!res?.ok) {
+        setErrorMessage(res?.error ?? 'Could not start manual picker.');
+      } else {
+        setStatusMessage('Manual picker active — click a chat container on the page.');
+      }
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Could not start manual picker.',
+      );
     }
   };
 
@@ -231,22 +240,40 @@ export function App() {
   };
 
   const handleToggleAutoIndex = async () => {
-    const updated = await updateSettings({
-      autoIndexEnabled: !settings.autoIndexEnabled,
-    });
-    setSettings(updated);
+    try {
+      const updated = await updateSettings({
+        autoIndexEnabled: !settings.autoIndexEnabled,
+      });
+      setSettings(updated);
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Could not update auto-index setting.',
+      );
+    }
   };
 
   const handlePin = async (id: string) => {
-    await toggleConversationPin(id);
-    await refreshVault();
+    try {
+      await toggleConversationPin(id);
+      await refreshVault();
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Could not update conversation pin.',
+      );
+    }
   };
 
   const handleDelete = async (id: string) => {
-    await deleteConversation(id);
-    await vaultSearch.removeDocument(id);
-    if (selected?.id === id) setSelected(null);
-    await Promise.all([refreshVault(), refreshMeta()]);
+    try {
+      await deleteConversation(id);
+      await vaultSearch.removeDocument(id);
+      if (selected?.id === id) setSelected(null);
+      await Promise.all([refreshVault(), refreshMeta()]);
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Could not delete conversation.',
+      );
+    }
   };
 
   return (

@@ -54,7 +54,7 @@ const REDACTION_RULES: RedactionRule[] = [
   {
     category: 'google_api_key',
     group: 'redactApiKeys',
-    regex: /\bAIza[0-9A-Za-z_-]{35}\b/g,
+    regex: /\bAIza[0-9A-Za-z_-]{30,40}\b/g,
     replacement: '[REDACTED_GOOGLE_API_KEY]',
   },
   {
@@ -66,8 +66,20 @@ const REDACTION_RULES: RedactionRule[] = [
   {
     category: 'slack_token',
     group: 'redactApiKeys',
-    regex: /\bxox[baprs]-[0-9a-zA-Z-]{10,}\b/g,
+    regex: /\bxox[baprse]-[0-9a-zA-Z-]{10,}\b/g,
     replacement: '[REDACTED_SLACK_TOKEN]',
+  },
+  {
+    category: 'perplexity_key',
+    group: 'redactApiKeys',
+    regex: /\bpplx-[a-zA-Z0-9_-]{20,}\b/g,
+    replacement: '[REDACTED_PERPLEXITY_KEY]',
+  },
+  {
+    category: 'gitlab_token',
+    group: 'redactApiKeys',
+    regex: /\bglpat-[0-9a-zA-Z_-]{20,}\b/g,
+    replacement: '[REDACTED_GITLAB_TOKEN]',
   },
   {
     category: 'huggingface_token',
@@ -149,6 +161,8 @@ export function redactConversation(
   const redacted: Conversation = {
     ...conversation,
     title: apply(conversation.title),
+    url: apply(conversation.url),
+    model: conversation.model ? apply(conversation.model) : conversation.model,
     tags: conversation.tags.map((t) => apply(t)),
     messages: conversation.messages.map((m) => ({
       ...m,

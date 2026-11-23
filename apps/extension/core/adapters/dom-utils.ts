@@ -131,8 +131,10 @@ export function deduplicateTurnContainers(nodes: Element[]): Element[] {
 export function extractStructuralFallback(root: ParentNode = document): Message[] {
   const structuralCandidateSelectors = [
     'article',
+    '[data-message-author-role], [data-message-role], li[data-message-role]',
     'section[aria-label*="Conversation" i], section[aria-label*="chat" i], section',
     'main ol > li, [role="main"] ol > li, ol > li',
+    'div[class*="message" i], div[class*="turn" i], div[class*="chat-item" i]',
     'main [role="region"], [role="main"] [role="region"]',
   ];
 
