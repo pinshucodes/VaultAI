@@ -1,0 +1,149 @@
+import JSZip from 'jszip';
+import type { Conversation } from '../schema/conversation';
+import { redactConversation, type RedactionOptions } from '../security/redactor';
+import { sanitizeArchiveFilename } from '../security/sanitize';
+import { slugifyFilename } from './markdown';
+
+export interface ExtractArtifactsOptions {
+  redactSecrets?: boolean;
+  redactionOptions?: RedactionOptions;
+}
+
+export interface ExtractedArtifact {
+  id: string;
+  index: number;
+  messageId: string;
+  role: 'user' | 'assistant' | 'system';
+  language: string;
+  extension: string;
+  filename: string;
+  code: string;
+  lineCount: number;
+}
+
+const LANGUAGE_EXTENSION_MAP: Record<string, string> = {
+  typescript: 'ts',
+  ts: 'ts',
+  tsx: 'tsx',
+  javascript: 'js',
+  js: 'js',
+  jsx: 'jsx',
+  python: 'py',
+  py: 'py',
+  sql: 'sql',
+  json: 'json',
+  yaml: 'yml',
+  yml: 'yml',
+  toml: 'toml',
+  html: 'html',
+  css: 'css',
+  scss: 'scss',
+  svg: 'svg',
+  mermaid: 'mmd',
+  bash: 'sh',
+  sh: 'sh',
+  shell: 'sh',
+  zsh: 'sh',
+  go: 'go',
+  rust: 'rs',
+  rs: 'rs',
+  java: 'java',
+  cpp: 'cpp',
+  c: 'c',
+  csharp: 'cs',
+  cs: 'cs',
+  lua: 'lua',
+  markdown: 'md',
+  md: 'md',
+  dockerfile: 'Dockerfile',
+  xml: 'xml',
+  graphql: 'graphql',
+};
+
+export function inferExtension(language: string): string {
+  const key = language.trim().toLowerCase();
+  return LANGUAGE_EXTENSION_MAP[key] ?? 'txt';
+}
+
+export function extractConversationArtifacts(
+  rawConversation: Conversation,
+  options?: ExtractArtifactsOptions,
+): ExtractedArtifact[] {
+  const conversation = options?.redactSecrets
+    ? redactConversation(rawConversation, options.redactionOptions).conversation
+    : rawConversation;
+  const artifacts: ExtractedArtifact[] = [];
+  let counter = 1;
+
+  for (const msg of conversation.messages) {
+    for (const block of msg.codeBlocks) {
+      const code = block.code.trim();
+      if (!code) continue;
+
+      const lang = (block.language || 'text').toLowerCase().replace(/[^a-z0-9_+#-]/g, '');
+      const ext = inferExtension(lang);
+      const pad = String(counter).padStart(2, '0');
+      const defaultName =
+        ext === 'Dockerfile' ? `${pad}-Dockerfile` : `${pad}-snippet-${lang || 'text'}.${ext}`;
+      const filename = block.filename
+        ? sanitizeArchiveFilename(block.filename, defaultName)
+        : defaultName;
+
+      artifacts.push({
+        id: `${msg.id}_code_${counter}`,
+        index: counter,
+        messageId: msg.id,
+        role: msg.role,
+        language: lang || 'text',
+        extension: ext,
+        filename,
+        code,
+        lineCount: code.split('\n').length,
+      });
+      counter += 1;
+    }
+  }
+
+  return artifacts;
+}
+
+export async function buildArtifactsZipBlob(
+  rawConversation: Conversation,
+  artifacts?: ExtractedArtifact[],
+  options?: ExtractArtifactsOptions,
+): Promise<{ blob: Blob; filename: string }> {
+  const conversation = options?.redactSecrets
+    ? redactConversation(rawConversation, options?.redactionOptions).conversation
+    : rawConversation;
+  const items = artifacts ?? extractConversationArtifacts(conversation, options);
+  const zip = new JSZip();
+  const folderName = sanitizeArchiveFilename(
+    slugifyFilename(conversation.title, '').replace(/\.$/, ''),
+    'vaultai-code',
+  );
+  const root = zip.folder(folderName) ?? zip;
+
+  for (const item of items) {
+    const safeName = sanitizeArchiveFilename(item.filename, `snippet-${item.index}.txt`);
+    root.file(safeName, `${item.code}\n`);
+  }
+
+  const manifest = {
+    title: conversation.title,
+    platform: conversation.platform,
+    sourceUrl: conversation.url,
+    extractedAt: new Date().toISOString(),
+    files: items.map((a) => ({
+      filename: a.filename,
+      language: a.language,
+      lineCount: a.lineCount,
+    })),
+  };
+  root.file('vaultai-manifest.json', `${JSON.stringify(manifest, null, 2)}\n`);
+
+  const blob = await zip.generateAsync({ type: 'blob' });
+  return {
+    blob,
+    filename: slugifyFilename(`${conversation.title}-code`, 'zip'),
+  };
+}
