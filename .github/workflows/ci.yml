@@ -1,0 +1,35 @@
+name: VaultAI CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Run Vitest unit & regression suites
+        run: pnpm test
+
+      - name: Build production extension bundle
+        run: pnpm build:ext
+
+      - name: Run MV3 security & permission compliance audit
+        run: pnpm audit:mv3

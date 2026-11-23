@@ -1,0 +1,39 @@
+name: VaultAI Store Release Build
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run full release gate (typecheck, test, MV3 audit, Chrome + Edge zips)
+        env:
+          VITE_SELECTOR_CONFIG_URL: ${{ secrets.VITE_SELECTOR_CONFIG_URL }}
+          VITE_DODO_API_BASE: ${{ secrets.VITE_DODO_API_BASE }}
+          VITE_DODO_CHECKOUT_MONTHLY: ${{ secrets.VITE_DODO_CHECKOUT_MONTHLY }}
+          VITE_DODO_CHECKOUT_ANNUAL: ${{ secrets.VITE_DODO_CHECKOUT_ANNUAL }}
+          VITE_DODO_CHECKOUT_LIFETIME: ${{ secrets.VITE_DODO_CHECKOUT_LIFETIME }}
+        run: pnpm release:check
+
+      - name: Upload Chrome & Edge Store Zips to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            apps/extension/.output/*.zip

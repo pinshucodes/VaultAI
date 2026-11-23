@@ -1,0 +1,21 @@
+{
+  "name": "vaultai-workspace",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "dev:ext": "pnpm --filter vaultai-extension dev",
+    "build:ext": "pnpm --filter vaultai-extension build",
+    "zip:ext": "pnpm --filter vaultai-extension zip",
+    "zip:edge": "pnpm --filter vaultai-extension zip:edge",
+    "test": "pnpm --filter vaultai-extension test",
+    "test:canary": "pnpm --filter vaultai-extension test:canary",
+    "audit:mv3": "pnpm --filter vaultai-extension audit:mv3",
+    "typecheck": "pnpm --filter vaultai-extension typecheck",
+    "release:check": "pnpm typecheck && pnpm test && pnpm build:ext && pnpm audit:mv3 && pnpm zip:ext && pnpm zip:edge",
+    "dev:worker": "pnpm --filter vaultai-worker dev",
+    "deploy:worker:staging": "pnpm --filter vaultai-worker deploy:staging",
+    "deploy:worker:prod": "pnpm --filter vaultai-worker deploy:prod",
+    "dev:web": "pnpm --filter vaultai-web dev",
+    "build:web": "pnpm --filter vaultai-web build"
+  }
+}
