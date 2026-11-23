@@ -142,6 +142,7 @@ describe('Security Hardening Regression Tests', () => {
   it('redacts modern secret formats (Stripe, Slack, HuggingFace) and conversation tags', () => {
     const mockStripeKey = ['sk', 'live', '51M0abcdefghijklmnopqrstuvwxyz1234'].join('_');
     const mockSlackToken = ['xoxb', '1234567890', '1234567890123', 'abcdef'].join('-');
+    const mockHfKey = ['hf', '0123456789abcdef0123456789abcdef01'].join('_');
     const conv: Conversation = {
       id: 'conv_sec_expanded',
       platform: 'chatgpt',
@@ -159,7 +160,7 @@ describe('Security Hardening Regression Tests', () => {
         {
           id: 'm1',
           role: 'assistant',
-          contentMarkdown: `Use Stripe key ${mockStripeKey}, Slack ${mockSlackToken}, and HuggingFace hf_0123456789abcdef0123456789abcdef01.`,
+          contentMarkdown: `Use Stripe key ${mockStripeKey}, Slack ${mockSlackToken}, and HuggingFace ${mockHfKey}.`,
           timestamp: '2026-11-21T10:00:00.000Z',
           codeBlocks: [
             {
@@ -175,7 +176,7 @@ describe('Security Hardening Regression Tests', () => {
     const md = exportToMarkdown(conv, { redactSecrets: true, includeFrontmatter: true });
     expect(md).not.toContain(mockStripeKey);
     expect(md).not.toContain(mockSlackToken);
-    expect(md).not.toContain('hf_0123456789abcdef0123456789abcdef01');
+    expect(md).not.toContain(mockHfKey);
     expect(md).not.toContain('user@company.internal');
     expect(md).toContain('[REDACTED_STRIPE_KEY]');
     expect(md).toContain('[REDACTED_SLACK_TOKEN]');

@@ -94,11 +94,20 @@ describe('VaultAI v1.3 High-Impact Features (All 6 Modules)', () => {
   });
 
   it('Feature 2: redacts API keys, AWS keys, GitHub tokens, JWTs, and emails cleanly', () => {
+    const mockOpenAi = ['sk', 'proj', 'abcdefghijklmnopqrstuvwxyz123456'].join('-');
+    const mockAws = ['AKIA', 'IOSFODNN7EXAMPLE'].join('');
+    const mockGh = ['ghp', '1234567890abcdefghij1234567890abcdef'].join('_');
+    const mockJwt = [
+      'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9',
+      'eyJzdWIiOiIxMjM0NTY3ODkwIn0',
+      'dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U',
+    ].join('.');
+
     const leaky = [
-      'OPENAI=sk-proj-abcdefghijklmnopqrstuvwxyz123456',
-      'AWS=AKIAIOSFODNN7EXAMPLE',
-      'GH=ghp_1234567890abcdefghij1234567890abcdef',
-      'JWT=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U',
+      `OPENAI=${mockOpenAi}`,
+      `AWS=${mockAws}`,
+      `GH=${mockGh}`,
+      `JWT=${mockJwt}`,
       'Contact: dev@example.com',
     ].join('\n');
 
@@ -135,7 +144,7 @@ describe('VaultAI v1.3 High-Impact Features (All 6 Modules)', () => {
     };
 
     const redactedMd = exportToMarkdown(conv, { redactSecrets: true });
-    expect(redactedMd).not.toContain('AKIAIOSFODNN7EXAMPLE');
+    expect(redactedMd).not.toContain(mockAws);
     expect(redactedMd).not.toContain('dev@example.com');
   });
 

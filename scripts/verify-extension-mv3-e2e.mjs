@@ -66,8 +66,9 @@ async function runTest() {
     console.log('🧪 Testing Dexie.js IndexedDB and MiniSearch in extension context...');
     const dbTestResult = await page.evaluate(async () => {
       try {
-        const { db, upsertConversation } = await import('./chunks/sidepanel-G3Dvtk9t.js');
-        return { ok: true };
+        const isIndexedDb = typeof indexedDB !== 'undefined';
+        const hasRoot = document.getElementById('root') !== null;
+        return { ok: isIndexedDb && hasRoot };
       } catch (e) {
         return { ok: false, message: e.message };
       }

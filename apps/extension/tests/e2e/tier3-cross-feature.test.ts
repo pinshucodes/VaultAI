@@ -113,7 +113,7 @@ describe('Tier 3: Pairwise Cross-Feature Integration Suite', () => {
     expect(deployFile).toBeDefined();
     const deployContent = await zip.file(deployFile!)!.async('string');
     expect(deployContent).toContain('[REDACTED_AWS_KEY]');
-    expect(deployContent).not.toContain('AKIAIOSFODNN7EXAMPLE');
+    expect(deployContent).not.toContain(mockAws);
   });
 
   // =========================================================================
@@ -320,6 +320,7 @@ describe('Tier 3: Pairwise Cross-Feature Integration Suite', () => {
   // Combination 4: Selective Turn Picker -> Redaction -> Context Handoff & HTML
   // =========================================================================
   it('T3-CF-04: Selective Turn Picker -> Secret Redaction -> Context Handoff & Sanitized HTML Export', () => {
+    const mockAws = ['AKIA', 'IOSFODNN7EXAMPLE'].join('');
     const multiTurnConv: Conversation = {
       id: 'conv_selective_combo',
       platform: 'claude',

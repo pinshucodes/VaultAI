@@ -685,7 +685,7 @@ describe('Tier 1: Comprehensive Feature Coverage Suite (R1 to R6)', () => {
       expect(md).toContain('title: "DevOps & Secrets Management"');
       expect(md).toContain('platform: claude');
       expect(md).toContain('*Exported with VaultAI*');
-      expect(md).not.toContain('AKIAIOSFODNN7EXAMPLE');
+      expect(md).not.toContain(mockAwsKey);
       expect(md).toContain('[REDACTED_AWS_KEY]');
     });
 

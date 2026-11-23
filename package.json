@@ -16,6 +16,7 @@
     "deploy:worker:staging": "pnpm --filter vaultai-worker deploy:staging",
     "deploy:worker:prod": "pnpm --filter vaultai-worker deploy:prod",
     "dev:web": "pnpm --filter vaultai-web dev",
-    "build:web": "pnpm --filter vaultai-web build"
+    "build:web": "pnpm --filter vaultai-web build",
+    "build:mcp": "pnpm --filter vaultai-mcp build"
   }
 }
