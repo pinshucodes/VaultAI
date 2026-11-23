@@ -4,7 +4,7 @@ import type { SelectorMap } from './types';
 
 const REMOTE_SELECTORS_KEY = 'vaultai_remote_selectors_v1';
 const DEFAULT_ENDPOINT =
-  import.meta.env.VITE_SELECTOR_CONFIG_URL ??
+  import.meta.env.VITE_SELECTOR_CONFIG_URL ||
   'https://vaultai-worker-prod.contact-priyanshushekhar.workers.dev/v1/selectors';
 
 export interface CachedSelectorConfig {

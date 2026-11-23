@@ -10,15 +10,15 @@ const OFFLINE_GRACE_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
 export const DODO_CONFIG = {
   apiBase:
-    import.meta.env.VITE_DODO_API_BASE ?? 'https://test.dodopayments.com',
+    import.meta.env.VITE_DODO_API_BASE || 'https://test.dodopayments.com',
   checkoutMonthly:
-    import.meta.env.VITE_DODO_CHECKOUT_MONTHLY ??
+    import.meta.env.VITE_DODO_CHECKOUT_MONTHLY ||
     'https://test.checkout.dodopayments.com/buy/vaultai-pro-monthly',
   checkoutAnnual:
-    import.meta.env.VITE_DODO_CHECKOUT_ANNUAL ??
+    import.meta.env.VITE_DODO_CHECKOUT_ANNUAL ||
     'https://test.checkout.dodopayments.com/buy/vaultai-pro-annual',
   checkoutLifetime:
-    import.meta.env.VITE_DODO_CHECKOUT_LIFETIME ??
+    import.meta.env.VITE_DODO_CHECKOUT_LIFETIME ||
     'https://test.checkout.dodopayments.com/buy/vaultai-lifetime-early',
 } as const;
 
