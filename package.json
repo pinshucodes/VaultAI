@@ -3,6 +3,7 @@
   "private": true,
   "version": "1.0.0",
   "scripts": {
+    "build": "pnpm --filter vaultai-web build",
     "dev:ext": "pnpm --filter vaultai-extension dev",
     "build:ext": "pnpm --filter vaultai-extension build",
     "zip:ext": "pnpm --filter vaultai-extension zip",
