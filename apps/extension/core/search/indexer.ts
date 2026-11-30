@@ -111,14 +111,18 @@ export class VaultSearchEngine {
 
         if (saved && typeof saved.value === 'string') {
           try {
-            this.index = MiniSearch.loadJSON<IndexedDocument>(
+            const loaded = MiniSearch.loadJSON<IndexedDocument>(
               saved.value,
               MINISEARCH_OPTIONS,
             );
-            this.lastLoadedTimestamp = saved.updatedAt ?? new Date().toISOString();
-            return this.index;
+            const actualCount = await this.database.conversations.count();
+            if (loaded.documentCount === actualCount) {
+              this.index = loaded;
+              this.lastLoadedTimestamp = saved.updatedAt ?? new Date().toISOString();
+              return this.index;
+            }
           } catch {
-            // Fall through to clean rebuild if serialized format changed
+            // Fall through to clean rebuild if serialized format changed or count mismatch
           }
         }
 

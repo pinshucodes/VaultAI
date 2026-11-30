@@ -81,7 +81,12 @@ export default {
         });
       }
 
-      const fromKv = await env.SELECTOR_KV?.get('selector-map-v1', 'text');
+      let fromKv: string | null = null;
+      try {
+        fromKv = (await env.SELECTOR_KV?.get('selector-map-v1', 'text')) ?? null;
+      } catch {
+        fromKv = null;
+      }
       const body = fromKv ?? JSON.stringify(DEFAULT_SELECTOR_PAYLOAD);
       return new Response(body, {
         status: 200,

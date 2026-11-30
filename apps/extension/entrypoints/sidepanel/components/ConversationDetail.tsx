@@ -88,8 +88,8 @@ export function ConversationDetail({
   );
 
   const artifacts = useMemo(
-    () => extractConversationArtifacts(conversation),
-    [conversation],
+    () => extractConversationArtifacts(conversation, { redactSecrets }),
+    [conversation, redactSecrets],
   );
 
   const handoffMarkdown = useMemo(
@@ -266,7 +266,11 @@ export function ConversationDetail({
       onOpenUpgrade();
       return;
     }
-    const { blob, filename } = await buildArtifactsZipBlob(conversation, artifacts);
+    const { blob, filename } = await buildArtifactsZipBlob(
+      conversation,
+      artifacts,
+      { redactSecrets },
+    );
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;

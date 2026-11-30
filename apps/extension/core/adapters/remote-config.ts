@@ -24,6 +24,7 @@ export async function syncRemoteSelectorConfig(
     const res = await fetch(endpoint, {
       method: 'GET',
       headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(5000),
     });
     if (!res.ok) return null;
 

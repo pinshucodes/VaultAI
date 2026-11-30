@@ -115,7 +115,10 @@ export async function buildArtifactsZipBlob(
   const conversation = options?.redactSecrets
     ? redactConversation(rawConversation, options?.redactionOptions).conversation
     : rawConversation;
-  const items = artifacts ?? extractConversationArtifacts(conversation, options);
+  // If redaction is requested, always re-extract from the redacted conversation to guarantee zero leaked secrets
+  const items = options?.redactSecrets
+    ? extractConversationArtifacts(conversation, options)
+    : (artifacts ?? extractConversationArtifacts(conversation, options));
   const zip = new JSZip();
   const folderName = sanitizeArchiveFilename(
     slugifyFilename(conversation.title, '').replace(/\.$/, ''),

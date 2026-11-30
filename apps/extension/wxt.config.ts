@@ -20,12 +20,12 @@ export default defineConfig({
       'https://claude.ai/*',
       'https://gemini.google.com/*',
       'https://chat.deepseek.com/*',
-    ],
-    optional_host_permissions: [
       'https://www.perplexity.ai/*',
+      'https://perplexity.ai/*',
       'https://grok.com/*',
       'https://notebooklm.google.com/*',
     ],
+    optional_host_permissions: [],
     action: {
       default_title: 'Open VaultAI Side Panel',
       default_icon: {

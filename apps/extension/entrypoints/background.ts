@@ -172,7 +172,14 @@ export default bgEntrypoint(() => {
             }
 
             const { conversation, isNew } = await upsertConversation(message.payload);
-            await vaultSearch.upsertDocument(conversation);
+            await vaultSearch.upsertDocument(conversation, { immediate: true });
+            chrome.runtime
+              .sendMessage({
+                type: 'VAULT_CONVERSATION_SAVED',
+                conversation,
+                isNew,
+              })
+              .catch(() => {});
             sendResponse({ ok: true, conversation, isNew });
           } catch (err) {
             sendResponse({
@@ -222,7 +229,7 @@ export default bgEntrypoint(() => {
             const { conversation, isNew } = await upsertConversation(
               extracted.payload,
             );
-            await vaultSearch.upsertDocument(conversation);
+            await vaultSearch.upsertDocument(conversation, { immediate: true });
             sendResponse({ ok: true, conversation, isNew });
           } catch (err) {
             sendResponse({

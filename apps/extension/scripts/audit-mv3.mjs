@@ -18,6 +18,11 @@ const FORBIDDEN_CODE_PATTERNS = [
   { name: 'new Function()', regex: /\bnew\s+Function\s*\(/ },
   { name: 'document.write()', regex: /\bdocument\.write\s*\(/ },
   { name: 'Unsafe .innerHTML assignment', regex: /\.innerHTML\s*=/ },
+  {
+    name: 'Unsafe dangerouslySetInnerHTML (outside audited PrintView.tsx)',
+    regex: /dangerouslySetInnerHTML\s*=/,
+    isAllowed: (filePath) => filePath.endsWith('PrintView.tsx'),
+  },
   { name: 'Remote external <script>', regex: /<script[^>]+src=["']https?:\/\//i },
 ];
 
@@ -44,7 +49,7 @@ const sourceFiles = [
 for (const file of sourceFiles) {
   const content = fs.readFileSync(file, 'utf-8');
   for (const rule of FORBIDDEN_CODE_PATTERNS) {
-    if (rule.regex.test(content)) {
+    if (rule.regex.test(content) && !rule.isAllowed?.(file)) {
       errors.push(`Forbidden pattern [${rule.name}] found in ${path.relative(extRoot, file)}`);
     }
   }

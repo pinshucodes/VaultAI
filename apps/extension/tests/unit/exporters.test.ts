@@ -1,10 +1,15 @@
 import { describe, expect, it } from 'vitest';
+import JSZip from 'jszip';
 import {
   exportToJson,
   exportToPlainText,
   exportToRichHtml,
 } from '@/core/exporters/formats';
 import { exportToMarkdown, slugifyFilename } from '@/core/exporters/markdown';
+import {
+  buildArtifactsZipBlob,
+  extractConversationArtifacts,
+} from '@/core/exporters/code-extractor';
 import { renderMarkdownWithKatex } from '@/entrypoints/print/PrintView';
 import type { Conversation } from '@/core/schema/conversation';
 
@@ -165,5 +170,41 @@ describe('Multi-Format Exporters & Selective Turn Picker (W2-03, W2-04)', () => 
     expect(rendered).toContain('arg1=$1');
     expect(rendered).toContain('match=$&');
     expect(rendered).toContain('katex');
+  });
+
+  it('buildArtifactsZipBlob redacts secrets in all zip entries even if unredacted artifacts are provided', async () => {
+    const convWithSecret: Conversation = {
+      ...SAMPLE_CONVERSATION,
+      messages: [
+        {
+          id: 'm1',
+          role: 'assistant',
+          contentMarkdown: '```python\napiKey = "sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789"\n```',
+          timestamp: '2026-11-21T10:00:00.000Z',
+          codeBlocks: [
+            {
+              language: 'python',
+              code: 'apiKey = "sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789"',
+            },
+          ],
+        },
+      ],
+    };
+
+    const unredactedArtifacts = extractConversationArtifacts(convWithSecret);
+    const { blob } = await buildArtifactsZipBlob(convWithSecret, unredactedArtifacts, {
+      redactSecrets: true,
+    });
+
+    const zip = await JSZip.loadAsync(blob);
+    const filenames = Object.keys(zip.files);
+    const snippetFile = filenames.find((f) => f.endsWith('.py'));
+    expect(snippetFile).toBeDefined();
+
+    const fileEntry = zip.file(snippetFile!);
+    expect(fileEntry).not.toBeNull();
+    const snippetContent = await fileEntry!.async('string');
+    expect(snippetContent).not.toContain('sk-ant-api03');
+    expect(snippetContent).toContain('[REDACTED_ANTHROPIC_KEY]');
   });
 });

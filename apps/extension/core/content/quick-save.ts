@@ -124,9 +124,22 @@ export async function initContentEnhancements(adapter: PlatformAdapter): Promise
     mountQuickSaveButton(captureAndSave);
   }
 
-  if (settings.autoIndexEnabled) {
-    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
-    const observer = new MutationObserver(() => {
+  let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+  let observer: MutationObserver | null = null;
+  let currentHref = window.location.href;
+
+  const startObserver = () => {
+    if (observer) return;
+    currentHref = window.location.href;
+    observer = new MutationObserver(() => {
+      if (window.location.href !== currentHref) {
+        if (debounceTimer) {
+          clearTimeout(debounceTimer);
+          debounceTimer = null;
+        }
+        currentHref = window.location.href;
+        return;
+      }
       if (debounceTimer) clearTimeout(debounceTimer);
       debounceTimer = setTimeout(() => {
         void captureAndSave().catch(() => {
@@ -142,24 +155,53 @@ export async function initContentEnhancements(adapter: PlatformAdapter): Promise
         subtree: true,
       });
     }
+  };
 
-    const cleanupObserver = () => {
-      if (debounceTimer) {
-        clearTimeout(debounceTimer);
-        debounceTimer = null;
-      }
+  const cleanupObserver = () => {
+    if (debounceTimer) {
+      clearTimeout(debounceTimer);
+      debounceTimer = null;
+    }
+    if (observer) {
       observer.disconnect();
-    };
+      observer = null;
+    }
+  };
 
-    const handleNavigation = () => {
-      if (debounceTimer) {
-        clearTimeout(debounceTimer);
-        debounceTimer = null;
+  const handleNavigation = () => {
+    if (debounceTimer) {
+      clearTimeout(debounceTimer);
+      debounceTimer = null;
+    }
+    currentHref = window.location.href;
+  };
+
+  if (settings.autoIndexEnabled) {
+    startObserver();
+  }
+
+  window.addEventListener('beforeunload', cleanupObserver, { once: true });
+  window.addEventListener('pagehide', cleanupObserver, { once: true });
+  window.addEventListener('popstate', handleNavigation);
+
+  if (chrome.storage?.onChanged) {
+    chrome.storage.onChanged.addListener((changes, areaName) => {
+      if (areaName !== 'local' || !changes.vaultai_user_settings_v1) return;
+      const next = changes.vaultai_user_settings_v1.newValue as typeof settings | undefined;
+      if (!next) return;
+
+      const host = document.getElementById(HOST_ID);
+      if (!next.showQuickSaveButton && host) {
+        host.remove();
+      } else if (next.showQuickSaveButton && !host) {
+        mountQuickSaveButton(captureAndSave);
       }
-    };
 
-    window.addEventListener('beforeunload', cleanupObserver, { once: true });
-    window.addEventListener('pagehide', cleanupObserver, { once: true });
-    window.addEventListener('popstate', handleNavigation);
+      if (!next.autoIndexEnabled) {
+        cleanupObserver();
+      } else if (next.autoIndexEnabled && !observer) {
+        startObserver();
+      }
+    });
   }
 }

@@ -148,11 +148,34 @@ export function App() {
       }
     };
 
+    const handleRuntimeMessage = (msg: unknown) => {
+      if (
+        typeof msg === 'object' &&
+        msg !== null &&
+        'type' in msg &&
+        msg.type === 'VAULT_CONVERSATION_SAVED'
+      ) {
+        const payload = msg as unknown as { conversation: Conversation; isNew: boolean };
+        void Promise.all([refreshVault(), refreshMeta()]);
+        setSelected(payload.conversation);
+        setActiveView('list');
+        setStatusMessage(
+          payload.isNew
+            ? `Captured "${payload.conversation.title}" (${payload.conversation.messages.length} turns).`
+            : `Updated "${payload.conversation.title}" (${payload.conversation.messages.length} turns).`,
+        );
+        setErrorMessage(null);
+      }
+    };
+
     if (chrome.tabs?.onActivated) {
       chrome.tabs.onActivated.addListener(handleTabActivated);
     }
     if (chrome.tabs?.onUpdated) {
       chrome.tabs.onUpdated.addListener(handleTabUpdated);
+    }
+    if (chrome.runtime?.onMessage) {
+      chrome.runtime.onMessage.addListener(handleRuntimeMessage);
     }
 
     return () => {
@@ -162,8 +185,11 @@ export function App() {
       if (chrome.tabs?.onUpdated) {
         chrome.tabs.onUpdated.removeListener(handleTabUpdated);
       }
+      if (chrome.runtime?.onMessage) {
+        chrome.runtime.onMessage.removeListener(handleRuntimeMessage);
+      }
     };
-  }, [refreshMeta, refreshTabStatus]);
+  }, [refreshMeta, refreshTabStatus, refreshVault]);
 
   const openSubView = (view: ActiveView) => {
     setSelected(null);
