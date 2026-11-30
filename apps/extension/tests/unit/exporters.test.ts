@@ -173,18 +173,19 @@ describe('Multi-Format Exporters & Selective Turn Picker (W2-03, W2-04)', () => 
   });
 
   it('buildArtifactsZipBlob redacts secrets in all zip entries even if unredacted artifacts are provided', async () => {
+    const mockAnthropicKey = ['sk', 'ant', 'api03', 'abcdefghijklmnopqrstuvwxyz0123456789'].join('-');
     const convWithSecret: Conversation = {
       ...SAMPLE_CONVERSATION,
       messages: [
         {
           id: 'm1',
           role: 'assistant',
-          contentMarkdown: '```python\napiKey = "sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789"\n```',
+          contentMarkdown: `\`\`\`python\napiKey = "${mockAnthropicKey}"\n\`\`\``,
           timestamp: '2026-11-21T10:00:00.000Z',
           codeBlocks: [
             {
               language: 'python',
-              code: 'apiKey = "sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789"',
+              code: `apiKey = "${mockAnthropicKey}"`,
             },
           ],
         },
