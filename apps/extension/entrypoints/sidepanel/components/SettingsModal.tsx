@@ -242,7 +242,7 @@ export function SettingsModal({
                 rel="noopener noreferrer"
                 className="flex items-center justify-center gap-1 rounded-md border border-slate-700 bg-slate-900 px-2 py-1.5 text-[11px] text-slate-200 hover:bg-slate-800"
               >
-                $69 / yr <ExternalLink className="h-3 w-3" />
+                $19 / yr <ExternalLink className="h-3 w-3" />
               </a>
             </div>
           </div>

@@ -14,13 +14,13 @@ import { ArrowRight, Shield, Download, Sparkles, Terminal } from 'lucide-react';
 
 const MONTHLY_URL =
   process.env.NEXT_PUBLIC_DODO_CHECKOUT_MONTHLY ??
-  'https://test.checkout.dodopayments.com/buy/vaultai-pro-monthly';
+  'https://test.checkout.dodopayments.com/buy/pdt_0NtRKIZLEKE7jfPfvf68X?quantity=1';
 const ANNUAL_URL =
   process.env.NEXT_PUBLIC_DODO_CHECKOUT_ANNUAL ??
-  'https://test.checkout.dodopayments.com/buy/vaultai-pro-annual';
+  'https://test.checkout.dodopayments.com/buy/pdt_0NtRJacvk2h95WZSBwfA2?quantity=1';
 const LIFETIME_URL =
   process.env.NEXT_PUBLIC_DODO_CHECKOUT_LIFETIME ??
-  'https://test.checkout.dodopayments.com/buy/vaultai-lifetime-early';
+  'https://test.checkout.dodopayments.com/buy/pdt_0NtRIkadCwei859m8PC0X?quantity=1';
 
 export default function HomePage() {
   return (

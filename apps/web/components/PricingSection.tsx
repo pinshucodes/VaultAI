@@ -64,8 +64,8 @@ export default function PricingSection({ monthlyUrl, annualUrl, lifetimeUrl }: P
                   : 'text-slate-400 hover:text-white'
               }`}
             >
-              <span>Annual ($69/yr)</span>
-              <span className="text-[9px] sm:text-[10px] text-blue-300">Save 36%</span>
+              <span>Annual ($19/yr)</span>
+              <span className="text-[9px] sm:text-[10px] text-blue-300">Save 82%</span>
             </button>
 
             <button
@@ -219,7 +219,7 @@ export default function PricingSection({ monthlyUrl, annualUrl, lifetimeUrl }: P
               </div>
               <div className="flex items-baseline gap-1 mb-2">
                 <span className="text-4xl font-extrabold text-white">
-                  {billingCycle === 'annual' ? '$69' : '$9'}
+                  {billingCycle === 'annual' ? '$19' : '$9'}
                 </span>
                 <span className="text-sm text-slate-400">
                   {billingCycle === 'annual' ? '/year' : '/month'}
@@ -227,7 +227,7 @@ export default function PricingSection({ monthlyUrl, annualUrl, lifetimeUrl }: P
               </div>
               <p className="text-xs text-slate-400 mb-6">
                 {billingCycle === 'annual'
-                  ? 'Billed annually (~$5.75/mo equivalent). Save 36% compared to monthly.'
+                  ? 'Billed annually (~$1.58/mo equivalent). Save 82% compared to monthly.'
                   : 'Billed monthly. Cancel anytime with 1 click in customer portal.'}
               </p>
 
@@ -260,7 +260,7 @@ export default function PricingSection({ monthlyUrl, annualUrl, lifetimeUrl }: P
                 href={billingCycle === 'annual' ? annualUrl : monthlyUrl}
                 className="block w-full py-3 text-center text-xs font-semibold rounded-xl bg-slate-800 text-slate-200 hover:bg-slate-700 hover:text-white transition-colors"
               >
-                {billingCycle === 'annual' ? 'Subscribe Annual ($69/yr)' : 'Subscribe Monthly ($9/mo)'}
+                {billingCycle === 'annual' ? 'Subscribe Annual ($19/yr)' : 'Subscribe Monthly ($9/mo)'}
               </a>
             </div>
           </div>

@@ -13,13 +13,13 @@ export const DODO_CONFIG = {
     import.meta.env.VITE_DODO_API_BASE || 'https://test.dodopayments.com',
   checkoutMonthly:
     import.meta.env.VITE_DODO_CHECKOUT_MONTHLY ||
-    'https://test.checkout.dodopayments.com/buy/vaultai-pro-monthly',
+    'https://test.checkout.dodopayments.com/buy/pdt_0NtRKIZLEKE7jfPfvf68X?quantity=1',
   checkoutAnnual:
     import.meta.env.VITE_DODO_CHECKOUT_ANNUAL ||
-    'https://test.checkout.dodopayments.com/buy/vaultai-pro-annual',
+    'https://test.checkout.dodopayments.com/buy/pdt_0NtRJacvk2h95WZSBwfA2?quantity=1',
   checkoutLifetime:
     import.meta.env.VITE_DODO_CHECKOUT_LIFETIME ||
-    'https://test.checkout.dodopayments.com/buy/vaultai-lifetime-early',
+    'https://test.checkout.dodopayments.com/buy/pdt_0NtRIkadCwei859m8PC0X?quantity=1',
 } as const;
 
 export const DEFAULT_LICENSE_STATE: LicenseState = {
