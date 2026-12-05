@@ -1,12 +1,19 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import {
   extractConversationArtifacts,
   inferExtension,
 } from '@/core/exporters/code-extractor';
 import { generateContextHandoff } from '@/core/exporters/context-handoff';
-import { isWithinOfflineGrace } from '@/core/licensing/dodo';
+import {
+  DEFAULT_LICENSE_STATE,
+  DODO_CONFIG,
+  isWithinOfflineGrace,
+} from '@/core/licensing/dodo';
 import { getEntitlements } from '@/core/licensing/entitlements';
 import type { Conversation, LicenseState } from '@/core/schema/conversation';
+import { SettingsModal } from '@/entrypoints/sidepanel/components/SettingsModal';
 
 const SAMPLE_CONV: Conversation = {
   id: 'conv_w4',
@@ -93,5 +100,30 @@ describe('Week 4 Pro Modules & Licensing (W4-01, W4-02, W4-04, W4-05)', () => {
     expect(expiredEnt.maxFolders).toBe(3);
     expect(expiredEnt.maxUniqueTags).toBe(10);
     expect(expiredEnt.canExportStyledPdf).toBe(false);
+  });
+
+  it('wires Dodo checkout URLs and renders $19/yr, $9/mo, and $39 lifetime pricing in SettingsModal', () => {
+    expect(DODO_CONFIG.apiBase).toMatch(/^https:\/\/(test|live)\.dodopayments\.com$/);
+    expect(DODO_CONFIG.checkoutLifetime).toMatch(/^https:\/\/.*dodopayments\.com\/buy\//);
+    expect(DODO_CONFIG.checkoutMonthly).toMatch(/^https:\/\/.*dodopayments\.com\/buy\//);
+    expect(DODO_CONFIG.checkoutAnnual).toMatch(/^https:\/\/.*dodopayments\.com\/buy\//);
+
+    const html = renderToStaticMarkup(
+      createElement(SettingsModal, {
+        license: DEFAULT_LICENSE_STATE,
+        entitlements: getEntitlements(DEFAULT_LICENSE_STATE),
+        onLicenseChanged: () => {},
+        onVaultImported: () => {},
+        onClose: () => {},
+      }),
+    );
+
+    expect(html).toContain('Lifetime Pro (Early Bird) — $39 once');
+    expect(html).toContain('$9 / mo');
+    expect(html).toContain('$19 / yr');
+    expect(html).not.toContain('$69');
+    expect(html).toContain(`href="${DODO_CONFIG.checkoutLifetime}"`);
+    expect(html).toContain(`href="${DODO_CONFIG.checkoutMonthly}"`);
+    expect(html).toContain(`href="${DODO_CONFIG.checkoutAnnual}"`);
   });
 });
