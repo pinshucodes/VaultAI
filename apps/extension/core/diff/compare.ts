@@ -24,12 +24,42 @@ function countWords(text: string): number {
 
 /**
  * Computes a clean line-level LCS diff between two LLM responses (e.g., Claude vs ChatGPT).
+ * Bounds the DP matrix to prevent UI OOM on multi-thousand-line responses.
  */
 export function diffMarkdownLines(leftText: string, rightText: string): DiffLine[] {
   const a = leftText.replace(/\r\n/g, '\n').split('\n');
   const b = rightText.replace(/\r\n/g, '\n').split('\n');
   const m = a.length;
   const n = b.length;
+
+  const MAX_DP_CELLS = 250_000;
+  if (m * n > MAX_DP_CELLS) {
+    const aSet = new Set(a);
+    const bSet = new Set(b);
+    const bounded: DiffLine[] = [];
+    const maxLen = Math.max(m, n);
+    for (let k = 0; k < Math.min(maxLen, 1000); k += 1) {
+      const la = a[k];
+      const rb = b[k];
+      if (la !== undefined && la === rb) {
+        bounded.push({ kind: 'same', text: la });
+      } else {
+        if (la !== undefined) {
+          bounded.push({ kind: bSet.has(la) ? 'same' : 'removed', text: la });
+        }
+        if (rb !== undefined) {
+          bounded.push({ kind: aSet.has(rb) ? 'same' : 'added', text: rb });
+        }
+      }
+    }
+    if (maxLen > 1000) {
+      bounded.push({
+        kind: 'same',
+        text: `... (diff truncated at 1,000 lines for UI responsiveness; ${m} vs ${n} total lines)`,
+      });
+    }
+    return bounded;
+  }
 
   // Build DP table for Longest Common Subsequence
   const dp: number[][] = Array.from({ length: m + 1 }, () =>

@@ -72,28 +72,29 @@ function escapeHtml(raw: string): string {
 
 function markdownToBasicHtml(md: string): string {
   // First escape all raw HTML characters to prevent ANY HTML / XSS injection
-  const safeMd = escapeHtml(md);
+  const safeMd = escapeHtml(md.replace(/\r\n/g, '\n'));
 
-  // Safely extract fenced code blocks into placeholders so markdown and paragraph formatting
-  // do not mangle pre/code HTML tags
+  // Safely extract fenced code blocks (3+ backticks) into nonce-tagged placeholders
+  const nonce = Math.random().toString(36).slice(2, 10);
   const placeholders: string[] = [];
   const textWithFencesProtected = safeMd.replace(
-    /```([a-z0-9_+#.-]*)\n([\s\S]*?)```/gi,
-    (_match, lang: string, code: string) => {
+    /^(`{3,})([a-z0-9_+#.-]*)[^\n`]*\n([\s\S]*?)^\1[ \t]*$/gim,
+    (_match, _fence: string, lang: string, code: string) => {
       const idx = placeholders.length;
       placeholders.push(
         `<pre><code data-lang="${lang.trim()}">${code.trimEnd()}</code></pre>`,
       );
-      return `\n\n__VAULTAI_CODE_BLOCK_${idx}__\n\n`;
+      return `\n\n__VAULTAI_CODE_${nonce}_${idx}__\n\n`;
     },
   );
 
+  const phRegex = new RegExp(`^__VAULTAI_CODE_${nonce}_(\\d+)__$`);
   return textWithFencesProtected
     .split(/\n{2,}/)
     .map((block) => {
       const trimmed = block.trim();
       if (!trimmed) return '';
-      const phMatch = trimmed.match(/^__VAULTAI_CODE_BLOCK_(\d+)__$/);
+      const phMatch = trimmed.match(phRegex);
       if (phMatch) {
         return placeholders[Number(phMatch[1])] ?? '';
       }

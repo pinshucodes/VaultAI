@@ -12,11 +12,11 @@ export default function Footer() {
               <img src="/icon.svg" alt="VaultAI Logo" className="w-7 h-7" />
               <span className="text-base font-bold text-white tracking-tight">VaultAI</span>
               <span className="px-2 py-0.5 text-[10px] rounded-full bg-blue-500/10 text-blue-400 border border-blue-500/20 font-medium">
-                v1.2 Local-First
+                v1.0 Local-First
               </span>
             </Link>
             <p className="text-xs text-slate-400 max-w-sm leading-relaxed">
-              The high-performance Chrome &amp; Edge Side Panel extension for capturing, searching, and exporting conversations across ChatGPT, Claude, Gemini, and DeepSeek. 100% private in browser IndexedDB.
+              The high-performance Chrome &amp; Edge Side Panel extension for capturing, searching, and exporting conversations across ChatGPT, Claude, Gemini, DeepSeek, Perplexity, Grok, and NotebookLM. 100% private in browser IndexedDB.
             </p>
             <div className="flex items-center gap-2 pt-2 text-[11px] text-slate-400">
               <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
@@ -31,29 +31,29 @@ export default function Footer() {
             </h4>
             <ul className="space-y-2">
               <li>
-                <a href="#features" className="hover:text-white transition-colors">
+                <Link href="/#features" className="hover:text-white transition-colors">
                   Features Bento
-                </a>
+                </Link>
               </li>
               <li>
-                <a href="#live-demo" className="hover:text-white transition-colors">
+                <Link href="/#live-demo" className="hover:text-white transition-colors">
                   Interactive Side Panel
-                </a>
+                </Link>
               </li>
               <li>
-                <a href="#compare" className="hover:text-white transition-colors">
+                <Link href="/#compare" className="hover:text-white transition-colors">
                   Multi-LLM Compare
-                </a>
+                </Link>
               </li>
               <li>
-                <a href="#security" className="hover:text-white transition-colors">
+                <Link href="/#security" className="hover:text-white transition-colors">
                   Zero-Cloud Security Matrix
-                </a>
+                </Link>
               </li>
               <li>
-                <a href="#pricing" className="hover:text-white transition-colors">
+                <Link href="/#pricing" className="hover:text-white transition-colors">
                   Lifetime &amp; Monthly Pricing
-                </a>
+                </Link>
               </li>
             </ul>
           </div>
@@ -77,7 +77,7 @@ export default function Footer() {
                 <span className="text-slate-300">CONTEXT.md AI Handoff</span>
               </li>
               <li>
-                <span className="text-amber-400 font-mono text-[11px]">npx vaultai-mcp</span>
+                <span className="text-amber-400 font-mono text-[11px]">vaultai-mcp (local stdio)</span>
               </li>
             </ul>
           </div>
@@ -99,14 +99,14 @@ export default function Footer() {
                 </Link>
               </li>
               <li>
-                <a href="#guides" className="hover:text-white transition-colors">
+                <Link href="/#guides" className="hover:text-white transition-colors">
                   Workflow Guides
-                </a>
+                </Link>
               </li>
               <li>
-                <a href="#faq" className="hover:text-white transition-colors">
+                <Link href="/#faq" className="hover:text-white transition-colors">
                   FAQ
-                </a>
+                </Link>
               </li>
             </ul>
           </div>

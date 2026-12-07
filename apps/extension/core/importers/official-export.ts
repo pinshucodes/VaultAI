@@ -1,24 +1,44 @@
 import JSZip from 'jszip';
-import type {
-  CapturedConversationInput,
-  CodeBlock,
-  Message,
+import {
+  CodeBlockSchema,
+  PlatformIdSchema,
+  type CapturedConversationInput,
+  type CodeBlock,
+  type Message,
 } from '../schema/conversation';
 import { VaultDatabase, db, upsertConversation } from '../storage/db';
 import { VaultSearchEngine, vaultSearch } from '../search/indexer';
 
 function extractCodeBlocksFromMarkdown(md: string): CodeBlock[] {
   const blocks: CodeBlock[] = [];
-  const regex = /```([a-z0-9_+#.-]*)\n([\s\S]*?)```/gi;
-  for (const match of md.matchAll(regex)) {
-    const code = (match[2] ?? '').trim();
+  const normalized = md.replace(/\r\n/g, '\n');
+  const regex = /^(`{3,})([a-z0-9_+#.-]*)[^\n`]*\n([\s\S]*?)^\1[ \t]*$/gim;
+  for (const match of normalized.matchAll(regex)) {
+    const code = (match[3] ?? '').trim();
     if (!code) continue;
     blocks.push({
-      language: (match[1] || 'text').toLowerCase(),
+      language: (match[2] || 'text').toLowerCase(),
       code,
     });
   }
   return blocks;
+}
+
+function extractOpenAiContentText(content: {
+  parts?: Array<string | Record<string, unknown>>;
+  text?: string;
+} | null | undefined): string {
+  if (!content) return '';
+  const partStrings = (content.parts ?? [])
+    .map((p) => {
+      if (typeof p === 'string') return p;
+      if (p && typeof p === 'object' && typeof p.text === 'string') return p.text;
+      return '';
+    })
+    .filter(Boolean);
+  if (partStrings.length > 0) return partStrings.join('\n').trim();
+  if (typeof content.text === 'string') return content.text.trim();
+  return '';
 }
 
 interface OpenAiMappingNode {
@@ -60,10 +80,26 @@ export function parseOpenAiConversationsJson(
     const externalId = item.conversation_id ?? item.id;
     if (!externalId) continue;
 
-    // Walk active branch backwards from current_node
+    // Walk active branch backwards from current_node (fallback to latest leaf node if omitted)
+    let startCursor: string | null | undefined = item.current_node;
+    if (!startCursor || !item.mapping[startCursor]) {
+      const parentIds = new Set(
+        Object.values(item.mapping)
+          .map((n) => n?.parent)
+          .filter((p): p is string => typeof p === 'string'),
+      );
+      const leafCandidates = Object.entries(item.mapping)
+        .filter(([id, n]) => Boolean(n) && !parentIds.has(id))
+        .sort(
+          (a, b) =>
+            (b[1]?.message?.create_time ?? 0) - (a[1]?.message?.create_time ?? 0),
+        );
+      startCursor = leafCandidates[0]?.[0] ?? null;
+    }
+
     const orderedNodes: OpenAiMappingNode[] = [];
     const visited = new Set<string>();
-    let cursor: string | null | undefined = item.current_node;
+    let cursor: string | null | undefined = startCursor;
     while (cursor && !visited.has(cursor)) {
       visited.add(cursor);
       const node: OpenAiMappingNode | undefined = item.mapping[cursor];
@@ -85,10 +121,7 @@ export function parseOpenAiConversationsJson(
         detectedModel = msg.metadata.model_slug;
       }
 
-      const textParts = (msg?.content?.parts ?? [])
-        .filter((p): p is string => typeof p === 'string')
-        .join('\n')
-        .trim();
+      const textParts = extractOpenAiContentText(msg?.content);
       if (!textParts) continue;
 
       const ts = msg?.create_time
@@ -134,8 +167,26 @@ interface ClaudeExportItem {
     uuid?: string;
     sender?: string;
     text?: string;
+    content?: Array<{ type?: string; text?: string }>;
     created_at?: string;
   }>;
+}
+
+function extractClaudeMessageText(msg: {
+  text?: string;
+  content?: Array<{ type?: string; text?: string }>;
+}): string {
+  if (typeof msg.text === 'string' && msg.text.trim()) {
+    return msg.text.trim();
+  }
+  if (Array.isArray(msg.content)) {
+    return msg.content
+      .map((part) => (part && typeof part.text === 'string' ? part.text : ''))
+      .filter(Boolean)
+      .join('\n')
+      .trim();
+  }
+  return '';
 }
 
 /**
@@ -158,9 +209,8 @@ export function parseClaudeConversationsJson(
           : msg.sender === 'assistant'
             ? 'assistant'
             : null;
-      if (!role || !msg.text?.trim()) continue;
-
-      const content = msg.text.trim();
+      const content = extractClaudeMessageText(msg);
+      if (!role || !content) continue;
       messages.push({
         id: msg.uuid ?? `claude_imp_${messages.length + 1}`,
         role,
@@ -187,14 +237,88 @@ export function parseClaudeConversationsJson(
   return results;
 }
 
-export function detectAndParseOfficialJson(raw: unknown): CapturedConversationInput[] {
-  if (!Array.isArray(raw) || raw.length === 0) return [];
-  const first = raw[0] as Record<string, unknown>;
-  if ('mapping' in first) {
-    return parseOpenAiConversationsJson(raw);
+function parseVaultAiJson(raw: unknown): CapturedConversationInput[] {
+  const list = Array.isArray(raw)
+    ? raw
+    : raw && typeof raw === 'object' && Array.isArray((raw as { conversations?: unknown }).conversations)
+      ? (raw as { conversations: unknown[] }).conversations
+      : raw && typeof raw === 'object'
+        ? [raw]
+        : [];
+
+  const results: CapturedConversationInput[] = [];
+  for (const entry of list) {
+    if (!entry || typeof entry !== 'object') continue;
+    const item = entry as Record<string, unknown>;
+    const platformCheck = PlatformIdSchema.safeParse(item.platform);
+    if (!platformCheck.success || !Array.isArray(item.messages) || item.messages.length === 0) {
+      continue;
+    }
+    const messages: Message[] = [];
+    for (const rawMsg of item.messages) {
+      if (!rawMsg || typeof rawMsg !== 'object') continue;
+      const m = rawMsg as Record<string, unknown>;
+      const role = m.role === 'user' || m.role === 'assistant' || m.role === 'system' ? m.role : null;
+      const content = typeof m.contentMarkdown === 'string' ? m.contentMarkdown : '';
+      if (!role || !content.trim()) continue;
+      const parsedCodeBlocks = Array.isArray(m.codeBlocks)
+        ? m.codeBlocks
+            .map((b) => CodeBlockSchema.safeParse(b))
+            .filter((r): r is { success: true; data: CodeBlock } => r.success)
+            .map((r) => r.data)
+        : extractCodeBlocksFromMarkdown(content);
+      messages.push({
+        id: typeof m.id === 'string' && m.id ? m.id : `imp_${messages.length + 1}`,
+        role,
+        contentMarkdown: content,
+        timestamp: typeof m.timestamp === 'string' && m.timestamp ? m.timestamp : new Date().toISOString(),
+        codeBlocks: parsedCodeBlocks,
+        ...(m.bookmarked === true ? { bookmarked: true } : {}),
+      });
+    }
+    if (messages.length === 0) continue;
+    const externalId =
+      typeof item.externalId === 'string' && item.externalId
+        ? item.externalId
+        : typeof item.id === 'string' && item.id
+          ? item.id
+          : `vault_${results.length + 1}`;
+    const url =
+      typeof item.url === 'string' && /^https?:\/\//i.test(item.url)
+        ? item.url
+        : 'https://chatgpt.com/';
+    results.push({
+      platform: platformCheck.data,
+      externalId,
+      url,
+      title: typeof item.title === 'string' && item.title.trim() ? item.title.trim() : 'Imported Thread',
+      model: typeof item.model === 'string' ? item.model : null,
+      hasCode: messages.some((m) => m.codeBlocks.length > 0),
+      messages,
+      capturedAt:
+        typeof item.updatedAt === 'string' && item.updatedAt
+          ? item.updatedAt
+          : new Date().toISOString(),
+    });
   }
-  if ('chat_messages' in first) {
-    return parseClaudeConversationsJson(raw);
+  return results;
+}
+
+export function detectAndParseOfficialJson(raw: unknown): CapturedConversationInput[] {
+  if (Array.isArray(raw)) {
+    if (raw.length === 0) return [];
+    const hasMapping = raw.some((el) => el && typeof el === 'object' && 'mapping' in el);
+    if (hasMapping) return parseOpenAiConversationsJson(raw);
+    const hasClaude = raw.some((el) => el && typeof el === 'object' && 'chat_messages' in el);
+    if (hasClaude) return parseClaudeConversationsJson(raw);
+    const hasVaultAi = raw.some(
+      (el) => el && typeof el === 'object' && 'platform' in el && 'messages' in el,
+    );
+    if (hasVaultAi) return parseVaultAiJson(raw);
+    return [];
+  }
+  if (raw && typeof raw === 'object') {
+    return parseVaultAiJson(raw);
   }
   return [];
 }
@@ -218,6 +342,9 @@ export async function importOfficialExport(
     }
     jsonText = source;
   } else {
+    if (source.byteLength > MAX_DECOMPRESSION_BYTES) {
+      throw new Error('ZIP archive exceeds maximum allowed size (250MB).');
+    }
     const zip = await JSZip.loadAsync(source);
 
     let totalEstimatedSize = 0;
@@ -245,7 +372,22 @@ export async function importOfficialExport(
   }
 
   const parsedJson: unknown = JSON.parse(jsonText);
+  if (
+    parsedJson &&
+    typeof parsedJson === 'object' &&
+    !Array.isArray(parsedJson) &&
+    (parsedJson as { format?: unknown }).format === 'vaultai-encrypted-backup-v1'
+  ) {
+    throw new Error(
+      'This file is an encrypted VaultAI backup (.enc.json). Use "Restore from .enc.json" below with your passphrase.',
+    );
+  }
   const items = detectAndParseOfficialJson(parsedJson);
+  if (items.length === 0) {
+    throw new Error(
+      'No valid ChatGPT, Claude, or VaultAI conversations found in this file.',
+    );
+  }
 
   let imported = 0;
   let updated = 0;

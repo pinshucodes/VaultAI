@@ -17,6 +17,7 @@ coverage/
 
 # Extension and release archives
 *.zip
+!apps/web/public/downloads/*.zip
 *.crx
 *.xpi
 

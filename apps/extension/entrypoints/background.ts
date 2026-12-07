@@ -74,10 +74,21 @@ export default bgEntrypoint(() => {
     ?.setPanelBehavior({ openPanelOnActionClick: true })
     .catch((err) => console.warn('[VaultAI] Failed to set sidePanel behavior:', err));
 
-  chrome.runtime.onInstalled.addListener(() => {
+  const ensureAlarms = () => {
     chrome.alarms.create(SELECTOR_SYNC_ALARM, { periodInMinutes: 60 * 24 });
     chrome.alarms.create(LICENSE_CHECK_ALARM, { periodInMinutes: 60 * 24 });
+  };
+
+  chrome.runtime.onInstalled.addListener(() => {
+    ensureAlarms();
     void syncRemoteSelectorConfig();
+    void validateCachedLicense();
+  });
+
+  chrome.runtime.onStartup?.addListener(() => {
+    ensureAlarms();
+    void syncRemoteSelectorConfig();
+    void validateCachedLicense();
   });
 
   chrome.alarms.onAlarm.addListener((alarm) => {
@@ -86,6 +97,121 @@ export default bgEntrypoint(() => {
     } else if (alarm.name === LICENSE_CHECK_ALARM) {
       void validateCachedLicense();
     }
+  });
+
+  const captureActiveTabAndStore = async (
+    fullScroll: boolean = false,
+  ): Promise<CaptureActiveTabResponse | ErrorResponse> => {
+    const tab = await getActiveTab();
+    if (!tab?.id || !tab.url) {
+      return { ok: false, error: 'No active browser tab found.' };
+    }
+
+    const platform = detectSupportedPlatform(tab.url);
+    if (!platform) {
+      return {
+        ok: false,
+        error:
+          'Open a conversation on ChatGPT, Claude, Gemini, DeepSeek, Perplexity, Grok, or NotebookLM to capture.',
+      };
+    }
+
+    const extracted = (await chrome.tabs.sendMessage(tab.id, {
+      type: fullScroll ? 'CAPTURE_CONVERSATION_FULL_SCROLL' : 'EXTRACT_CONVERSATION',
+    } satisfies VaultMessage)) as ExtractConversationResponse | ErrorResponse;
+
+    if (!extracted || !extracted.ok) {
+      return {
+        ok: false,
+        error:
+          extracted?.error ??
+          'Could not extract conversation from the active tab. Try refreshing the page.',
+      };
+    }
+
+    if (extracted.payload.platform !== platform) {
+      return {
+        ok: false,
+        error: 'Extracted payload platform did not match active tab origin.',
+      };
+    }
+
+    const { conversation, isNew } = await upsertConversation(extracted.payload);
+    await vaultSearch.upsertDocument(conversation, { immediate: true });
+    return {
+      ok: true,
+      conversation,
+      isNew,
+      potentiallyTruncated: extracted.potentiallyTruncated,
+    };
+  };
+
+  const flashActionBadge = (text: string, color: string, durationMs = 3000) => {
+    try {
+      void chrome.action?.setBadgeBackgroundColor?.({ color });
+      void chrome.action?.setBadgeText?.({ text });
+      setTimeout(() => {
+        void chrome.action?.setBadgeText?.({ text: '' });
+      }, durationMs);
+    } catch {
+      // ignore if action badge API is unavailable in tests
+    }
+  };
+
+  const notifyActiveTabToast = async (ok: boolean, message: string) => {
+    try {
+      const tab = await getActiveTab();
+      if (tab?.id) {
+        await chrome.tabs.sendMessage(tab.id, {
+          type: 'SHOW_CAPTURE_TOAST',
+          ok,
+          message,
+        } satisfies VaultMessage);
+      }
+    } catch {
+      // ignore on unsupported tabs or pages without content script
+    }
+  };
+
+  chrome.commands?.onCommand?.addListener((command) => {
+    if (command !== 'capture-current-chat') return;
+    void captureActiveTabAndStore()
+      .then((result) => {
+        if (result.ok) {
+          flashActionBadge('✓', '#059669', 3000);
+          void notifyActiveTabToast(
+            true,
+            `Saved "${result.conversation.title}" (${result.conversation.messages.length} turns) ✓`,
+          );
+          chrome.runtime
+            .sendMessage({
+              type: 'VAULT_CONVERSATION_SAVED',
+              conversation: result.conversation,
+              isNew: result.isNew,
+            })
+            .catch(() => {});
+        } else {
+          flashActionBadge('!', '#e11d48', 3500);
+          void notifyActiveTabToast(false, result.error);
+          chrome.runtime
+            .sendMessage({
+              type: 'VAULT_CAPTURE_ERROR',
+              error: result.error,
+            })
+            .catch(() => {});
+        }
+      })
+      .catch((err) => {
+        const msg = formatTabMessagingError(err, 'Capture shortcut failed.');
+        flashActionBadge('!', '#e11d48', 3500);
+        void notifyActiveTabToast(false, msg);
+        chrome.runtime
+          .sendMessage({
+            type: 'VAULT_CAPTURE_ERROR',
+            error: msg,
+          })
+          .catch(() => {});
+      });
   });
 
   chrome.runtime.onMessage.addListener(
@@ -101,7 +227,7 @@ export default bgEntrypoint(() => {
       ) => void,
     ) => {
       // Security: strictly reject messages from external extensions or untrusted origins
-      if (sender.id !== chrome.runtime.id) {
+      if (!sender?.id || sender.id !== chrome.runtime.id) {
         sendResponse({ ok: false, error: 'Unauthorized sender.' });
         return false;
       }
@@ -160,8 +286,15 @@ export default bgEntrypoint(() => {
       if (message.type === 'UPSERT_CONVERSATION_DIRECT') {
         void (async () => {
           try {
-            // Verify sender tab origin matches claimed platform to prevent spoofed upserts
-            const senderUrl = sender.tab?.url ?? sender.url;
+            // Verify top-frame sender origin matches claimed platform to prevent spoofed upserts
+            if (typeof sender.frameId === 'number' && sender.frameId !== 0) {
+              sendResponse({
+                ok: false,
+                error: 'Subframe senders cannot upsert conversations.',
+              });
+              return;
+            }
+            const senderUrl = sender.url ?? sender.tab?.url;
             const senderPlatform = detectSupportedPlatform(senderUrl);
             if (!senderPlatform || senderPlatform !== message.payload?.platform) {
               sendResponse({
@@ -191,46 +324,14 @@ export default bgEntrypoint(() => {
         return true;
       }
 
-      if (message.type === 'CAPTURE_ACTIVE_TAB') {
+      if (
+        message.type === 'CAPTURE_ACTIVE_TAB' ||
+        message.type === 'CAPTURE_CONVERSATION_FULL_SCROLL'
+      ) {
+        const fullScroll = message.type === 'CAPTURE_CONVERSATION_FULL_SCROLL';
         void (async () => {
           try {
-            const tab = await getActiveTab();
-            if (!tab?.id || !tab.url) {
-              sendResponse({ ok: false, error: 'No active browser tab found.' });
-              return;
-            }
-
-            const platform = detectSupportedPlatform(tab.url);
-            if (!platform) {
-              sendResponse({
-                ok: false,
-                error:
-                  'Open a conversation on ChatGPT, Claude, Gemini, DeepSeek, Perplexity, Grok, or NotebookLM to capture.',
-              });
-              return;
-            }
-
-            const extracted = (await chrome.tabs.sendMessage(tab.id, {
-              type: 'EXTRACT_CONVERSATION',
-            } satisfies VaultMessage)) as
-              | ExtractConversationResponse
-              | ErrorResponse;
-
-            if (!extracted || !extracted.ok) {
-              sendResponse({
-                ok: false,
-                error:
-                  extracted?.error ??
-                  'Could not extract conversation from the active tab. Try refreshing the page.',
-              });
-              return;
-            }
-
-            const { conversation, isNew } = await upsertConversation(
-              extracted.payload,
-            );
-            await vaultSearch.upsertDocument(conversation, { immediate: true });
-            sendResponse({ ok: true, conversation, isNew });
+            sendResponse(await captureActiveTabAndStore(fullScroll));
           } catch (err) {
             sendResponse({
               ok: false,

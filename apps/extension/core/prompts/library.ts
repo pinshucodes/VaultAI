@@ -41,26 +41,39 @@ export async function listPrompts(): Promise<PromptTemplate[]> {
   }
 }
 
-export async function savePrompt(input: {
-  title: string;
-  shortcut: string;
-  body: string;
-  tags?: string[];
-}): Promise<PromptTemplate> {
+export async function savePrompt(
+  input: {
+    title: string;
+    shortcut: string;
+    body: string;
+    tags?: string[];
+  },
+  _options: { isPro?: boolean } = {},
+): Promise<PromptTemplate> {
   const existing = await listPrompts();
+  const normalizedShortcut = input.shortcut.trim().toLowerCase().replace(/^\/+/, '');
+
   const now = new Date().toISOString();
   const created = PromptTemplateSchema.parse({
     id: `prm_${generateUuidV7()}`,
     title: input.title.trim(),
-    shortcut: input.shortcut.trim().toLowerCase(),
+    shortcut: normalizedShortcut,
     body: input.body,
     tags: input.tags ?? [],
     createdAt: now,
     updatedAt: now,
   });
 
+  const deduped = existing.filter((p) => p.shortcut !== normalizedShortcut);
   await chrome.storage.local.set({
-    [PROMPTS_STORAGE_KEY]: [created, ...existing],
+    [PROMPTS_STORAGE_KEY]: [created, ...deduped],
   });
   return created;
+}
+
+export async function deletePrompt(id: string): Promise<void> {
+  const existing = await listPrompts();
+  await chrome.storage.local.set({
+    [PROMPTS_STORAGE_KEY]: existing.filter((p) => p.id !== id),
+  });
 }

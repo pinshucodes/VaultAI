@@ -169,7 +169,7 @@ export default function ModelComparePreview() {
             Stop Guessing Which AI Is Right. Compare Them Side by Side.
           </h2>
           <p className="mt-4 text-base sm:text-lg text-slate-400">
-            VaultAI lets you send a prompt across Claude, ChatGPT, and DeepSeek simultaneously, storing and diffing the results right inside your Chrome Side Panel.
+            VaultAI lets you capture answers from Claude, ChatGPT, Gemini, and DeepSeek into your local vault and run line-by-line side-by-side diffs right inside your Chrome Side Panel.
           </p>
 
           {/* Scenario Selectors */}
@@ -210,7 +210,7 @@ export default function ModelComparePreview() {
           {/* Side by side columns */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             {/* Column A */}
-            <div className="flex flex-col rounded-xl border border-slate-800 hover:border-slate-700 bg-[#0d1424] p-4 sm:p-5 transition-all">
+            <div className="min-w-0 flex flex-col rounded-xl border border-slate-800 hover:border-slate-700 bg-[#0d1424] p-4 sm:p-5 transition-all">
               <div className="flex flex-wrap items-center justify-between pb-3 border-b border-slate-800 mb-4 gap-2">
                 <div className="flex items-center gap-2">
                   <span className="w-2.5 h-2.5 rounded-full bg-amber-400 shrink-0"></span>
@@ -251,7 +251,7 @@ export default function ModelComparePreview() {
             </div>
 
             {/* Column B */}
-            <div className="flex flex-col rounded-xl border border-slate-800 hover:border-slate-700 bg-[#0d1424] p-4 sm:p-5 transition-all">
+            <div className="min-w-0 flex flex-col rounded-xl border border-slate-800 hover:border-slate-700 bg-[#0d1424] p-4 sm:p-5 transition-all">
               <div className="flex flex-wrap items-center justify-between pb-3 border-b border-slate-800 mb-4 gap-2">
                 <div className="flex items-center gap-2">
                   <span className="w-2.5 h-2.5 rounded-full bg-indigo-400 shrink-0"></span>

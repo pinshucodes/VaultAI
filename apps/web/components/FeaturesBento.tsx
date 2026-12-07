@@ -114,7 +114,7 @@ export default function FeaturesBento() {
         {/* Bento Grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {/* Card 1: Sub-50ms Search (Spans 2 cols on LG) */}
-          <div className="lg:col-span-2 group relative p-8 rounded-2xl bg-gradient-to-b from-[#0b1324] to-[#070c18] border border-slate-800 hover:border-blue-500/40 transition-all duration-300 shadow-xl overflow-hidden">
+          <div className="lg:col-span-2 min-w-0 group relative p-8 rounded-2xl bg-gradient-to-b from-[#0b1324] to-[#070c18] border border-slate-800 hover:border-blue-500/40 transition-all duration-300 shadow-xl overflow-hidden">
             <div className="flex items-center justify-between mb-6">
               <div className="flex items-center gap-3">
                 <div className="p-3 rounded-xl bg-blue-500/10 text-blue-400 border border-blue-500/20">
@@ -252,20 +252,20 @@ export default function FeaturesBento() {
               <li className="flex items-start gap-2">
                 <CheckCircle className="w-4 h-4 text-blue-400 shrink-0 mt-0.5" />
                 <span>
-                  <strong className="text-white">Code ZIP Extractor:</strong> Unpacks multi-file code blocks into a structured file tree.
+                  <strong className="text-white">Code ZIP Extractor:</strong> Unpacks multi-file code blocks with inferred, sanitized filenames and a manifest JSON.
                 </span>
               </li>
               <li className="flex items-start gap-2">
                 <CheckCircle className="w-4 h-4 text-blue-400 shrink-0 mt-0.5" />
                 <span>
-                  <strong className="text-white">CONTEXT.md Handoff:</strong> Summary prompts curated for Cursor Composer &amp; Claude Code.
+                  <strong className="text-white">Word (.docx) &amp; CONTEXT.md:</strong> Client-side OOXML Word documents and handoff prompts for Cursor &amp; Claude Code.
                 </span>
               </li>
             </ul>
           </div>
 
           {/* Card 4: Model Context Protocol (MCP) Server */}
-          <div className="group relative p-8 rounded-2xl bg-gradient-to-b from-[#0b1324] to-[#070c18] border border-slate-800 hover:border-amber-500/40 transition-all duration-300 shadow-xl overflow-hidden">
+          <div className="min-w-0 group relative p-8 rounded-2xl bg-gradient-to-b from-[#0b1324] to-[#070c18] border border-slate-800 hover:border-amber-500/40 transition-all duration-300 shadow-xl overflow-hidden">
             <div className="p-3 rounded-xl bg-amber-500/10 text-amber-400 border border-amber-500/20 w-fit mb-6">
               <Terminal className="w-6 h-6" />
             </div>
@@ -294,11 +294,11 @@ export default function FeaturesBento() {
                   )}
                 </button>
               </div>
-              <div className="text-amber-300 font-bold p-2 bg-slate-900 rounded border border-slate-800 select-all">
+              <div className="text-amber-300 font-bold p-2 bg-slate-900 rounded border border-slate-800 select-all overflow-x-auto whitespace-nowrap">
                 npx -y vaultai-mcp
               </div>
               <div className="text-[10px] text-slate-400 mt-2">
-                Tools: search_vault, get_thread, get_code_artifacts
+                Reads exported JSON from ~/vaultai-exports · Tools: list_threads, search_vault, get_thread, get_code_artifacts
               </div>
             </div>
           </div>
@@ -310,7 +310,7 @@ export default function FeaturesBento() {
             </div>
             <h3 className="text-xl font-bold text-white mb-2">Slash Palette &amp; Prompt Library</h3>
             <p className="text-slate-300 text-sm leading-relaxed mb-4">
-              Type <code className="font-mono text-xs text-cyan-400 bg-cyan-950/60 px-1 py-0.5 rounded border border-cyan-800/40">/vault</code> inside any ChatGPT or Claude input box to search and insert your best system prompts without touching the mouse.
+              Type <code className="font-mono text-xs text-cyan-400 bg-cyan-950/60 px-1 py-0.5 rounded border border-cyan-800/40">/&lt;shortcut&gt;</code> or <code className="font-mono text-xs text-cyan-400 bg-cyan-950/60 px-1 py-0.5 rounded border border-cyan-800/40">/vault</code> inside ChatGPT or Claude to search and insert saved prompt templates without touching the mouse.
             </p>
 
             {/* Clickable prompt chips */}

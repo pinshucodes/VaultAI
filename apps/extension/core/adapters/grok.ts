@@ -2,14 +2,19 @@ import type { CapturedConversationInput, Message } from '../schema/conversation'
 import {
   deduplicateTurnContainers,
   elementToMarkdown,
+  extractCanonicalExternalId,
   extractCodeBlocks,
   extractStructuralFallback,
+  filterNonChromeTurns,
   queryFirst,
+  resolveTitle,
+  safeMatches,
+  safeQuerySelectorAll,
 } from './dom-utils';
+import { prependUniqueSelectors } from './selectors';
 import type { ConversationMetadata, PlatformAdapter, PlatformSelectors } from './types';
 
 const GROK_URL_PATTERN = /^https:\/\/grok\.com(?:\/|$)/i;
-const GROK_ID_PATTERN = /\/(?:chat|share)\/([a-zA-Z0-9_-]+)/;
 
 const DEFAULT_GROK_SELECTORS: PlatformSelectors = {
   turnContainer: ['[data-testid="user-message"], [data-testid="grok-response"]'],
@@ -20,6 +25,17 @@ const DEFAULT_GROK_SELECTORS: PlatformSelectors = {
   modelBadge: ['[data-testid="model-switcher"]'],
 };
 
+export function mergeGrokSelectors(overrides?: Partial<PlatformSelectors>): PlatformSelectors {
+  return {
+    turnContainer: prependUniqueSelectors(overrides?.turnContainer, DEFAULT_GROK_SELECTORS.turnContainer),
+    userTurn: prependUniqueSelectors(overrides?.userTurn, DEFAULT_GROK_SELECTORS.userTurn),
+    assistantTurn: prependUniqueSelectors(overrides?.assistantTurn, DEFAULT_GROK_SELECTORS.assistantTurn),
+    messageBody: prependUniqueSelectors(overrides?.messageBody, DEFAULT_GROK_SELECTORS.messageBody),
+    title: prependUniqueSelectors(overrides?.title, DEFAULT_GROK_SELECTORS.title),
+    modelBadge: prependUniqueSelectors(overrides?.modelBadge, DEFAULT_GROK_SELECTORS.modelBadge),
+  };
+}
+
 export class GrokAdapter implements PlatformAdapter {
   readonly platform = 'grok' as const;
 
@@ -27,32 +43,30 @@ export class GrokAdapter implements PlatformAdapter {
     return GROK_URL_PATTERN.test(url);
   }
 
-  detectConversation(doc: Document, url: string): boolean {
+  detectConversation(doc: Document, url: string, overrides?: Partial<PlatformSelectors>): boolean {
     if (!this.matchesUrl(url)) return false;
-    const combined = [
-      ...DEFAULT_GROK_SELECTORS.userTurn,
-      ...DEFAULT_GROK_SELECTORS.assistantTurn,
-    ].join(', ');
-    return doc.querySelectorAll(combined).length > 0;
+    const selectors = mergeGrokSelectors(overrides);
+    return safeQuerySelectorAll(doc, [...selectors.userTurn, ...selectors.assistantTurn]).length > 0;
   }
 
-  getMetadata(doc: Document, url: string): ConversationMetadata {
-    const cleanUrl = url.replace(/[?#].*$/, '').replace(/\/+$/, '');
-    const idMatch = url.match(GROK_ID_PATTERN);
-    const externalId = idMatch?.[1] ?? `grok_${encodeURIComponent(cleanUrl)}`;
-    const rawTitle =
-      queryFirst(doc, DEFAULT_GROK_SELECTORS.title)?.textContent?.trim() ??
-      doc.title.replace(/\s*[-|]\s*Grok$/i, '').trim() ??
-      'Untitled Grok Thread';
+  getMetadata(doc: Document, url: string, overrides?: Partial<PlatformSelectors>): ConversationMetadata {
+    const selectors = mergeGrokSelectors(overrides);
+    const externalId = extractCanonicalExternalId(this.platform, url);
+    const rawTitle = resolveTitle(
+      doc,
+      selectors.title,
+      /\s*[-|]\s*Grok$/i,
+      'Untitled Grok Thread',
+    );
 
     const modelText =
-      queryFirst(doc, DEFAULT_GROK_SELECTORS.modelBadge)?.textContent?.trim() ??
+      queryFirst(doc, selectors.modelBadge)?.textContent?.trim() ??
       null;
 
     return {
       externalId,
       url,
-      title: rawTitle || 'Untitled Grok Thread',
+      title: rawTitle,
       model: modelText || null,
     };
   }
@@ -61,20 +75,19 @@ export class GrokAdapter implements PlatformAdapter {
     doc: Document,
     overrides?: Partial<PlatformSelectors>,
   ): Message[] {
-    const userSel = (overrides?.userTurn ?? DEFAULT_GROK_SELECTORS.userTurn).join(', ');
-    const assistantSel = (
-      overrides?.assistantTurn ?? DEFAULT_GROK_SELECTORS.assistantTurn
-    ).join(', ');
-    const bodySels = overrides?.messageBody ?? DEFAULT_GROK_SELECTORS.messageBody;
+    const selectors = mergeGrokSelectors(overrides);
+    const bodySels = selectors.messageBody;
 
-    const rawNodes = Array.from(doc.querySelectorAll(`${userSel}, ${assistantSel}`));
+    const rawNodes = filterNonChromeTurns(
+      safeQuerySelectorAll(doc, [...selectors.userTurn, ...selectors.assistantTurn]),
+    );
     const nodes = deduplicateTurnContainers(rawNodes);
     const now = new Date().toISOString();
     const messages: Message[] = [];
 
     nodes.forEach((node) => {
-      const isUser = node.matches(userSel);
-      const isAssistant = node.matches(assistantSel);
+      const isUser = safeMatches(node, selectors.userTurn);
+      const isAssistant = safeMatches(node, selectors.assistantTurn);
       const role = isUser
         ? 'user'
         : isAssistant
@@ -83,7 +96,10 @@ export class GrokAdapter implements PlatformAdapter {
             ? 'user'
             : 'assistant';
       const bodyNode = queryFirst(node, bodySels) ?? node;
-      const contentMarkdown = elementToMarkdown(bodyNode);
+      let contentMarkdown = elementToMarkdown(bodyNode);
+      if (!contentMarkdown && bodyNode !== node) {
+        contentMarkdown = elementToMarkdown(node);
+      }
       if (!contentMarkdown) return;
 
       messages.push({
@@ -107,7 +123,7 @@ export class GrokAdapter implements PlatformAdapter {
     url: string,
     overrides?: Partial<PlatformSelectors>,
   ): CapturedConversationInput {
-    const metadata = this.getMetadata(doc, url);
+    const metadata = this.getMetadata(doc, url, overrides);
     const messages = this.extractMessages(doc, overrides);
 
     return {

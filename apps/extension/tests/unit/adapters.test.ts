@@ -9,13 +9,16 @@ import {
   detectCodeLanguage,
   extractCodeBlocks,
   extractStructuralFallback,
+  findScrollableChatContainer,
 } from '@/core/adapters/dom-utils';
 import { geminiAdapter } from '@/core/adapters/gemini';
 import { grokAdapter } from '@/core/adapters/grok';
 import { notebooklmAdapter } from '@/core/adapters/notebooklm';
 import { perplexityAdapter } from '@/core/adapters/perplexity';
+import { DEFAULT_SELECTOR_MAP, mergeRemoteSelectorMap } from '@/core/adapters/selectors';
 import { extractManualExternalId } from '@/core/content/manual-picker';
 import { htmlElementToMarkdown } from '@/core/normalizer/markdown';
+import { RemoteSelectorResponseSchema } from '@/core/security/sanitize';
 
 function loadFixtureDocument(filename: string): Document {
   const html = fs.readFileSync(
@@ -736,8 +739,8 @@ describe('Adversarial Hardening: Quoted Roles & DeepSeek Multi-Block (Iteration 
     expect(extractManualExternalId('grok', 'https://grok.com/chat/grok-thread-6')).toBe('grok-thread-6');
     expect(extractManualExternalId('notebooklm', 'https://notebooklm.google.com/notebook/nb-thread-7')).toBe('nb-thread-7');
 
-    // Fallback when path does not match standard pattern
-    expect(extractManualExternalId('chatgpt', 'https://chatgpt.com/')).toBe('manual_https%3A%2F%2Fchatgpt.com');
+    // Fallback when path does not match standard pattern matches canonical primary/fallback prefix
+    expect(extractManualExternalId('chatgpt', 'https://chatgpt.com/')).toBe('chatgpt_https%3A%2F%2Fchatgpt.com');
   });
 
   it('extractStructuralFallback extracts turns from custom div[class*="message"] structures', () => {
@@ -758,5 +761,513 @@ describe('Adversarial Hardening: Quoted Roles & DeepSeek Multi-Block (Iteration 
     expect(turns[0]?.contentMarkdown).toContain('What is idempotency?');
     expect(turns[1]?.role).toBe('assistant');
     expect(turns[1]?.contentMarkdown).toContain('produces the same result');
+  });
+
+  it('captures live Dec 2026 ChatGPT DOM with [data-virtualized-turn], <pre>-less [data-code-block="true"], and inline-code spans', () => {
+    const html = `
+      <!doctype html>
+      <html>
+        <head><title>ChatGPT</title></head>
+        <body>
+          <header>
+            <div class="text-conversation-title truncate">Live Dec 2026 ChatGPT Thread</div>
+          </header>
+          <main>
+            <div id="chatgpt-scroller" data-rail-chat-transcript="true">
+              <div data-virtualized-turn="true" data-turn-key="turn-u1" data-content-search-turn-key="cs-u1">
+                <div class="group/user-message" data-chatgpt-search-unit-key="u1:user" data-user-message-bubble="true">
+                  <div class="text-size-chat whitespace-pre-wrap">
+                    Explain <span data-markdown-copy="inline-code"><code>EdDSA</code></span> and <span data-markdown-copy="inline-code">JWT</span>.
+                  </div>
+                </div>
+              </div>
+              <div data-virtualized-turn="true" data-turn-key="turn-a1" data-content-search-turn-key="cs-a1">
+                <div data-chatgpt-assistant-response="true" data-final-response="true" data-chatgpt-search-unit-key="a1:assistant">
+                  <div data-response-body="true">
+                    <div data-markdown-text-style="assistant-message">
+                      <h1>Assistant Heading Should Not Hijack Title</h1>
+                      <p>Use <span data-markdown-copy="inline-code">Ed25519</span> keys:</p>
+                      <div data-code-block="true" data-markdown-copy="code-block">
+                        <div data-markdown-copy="exclude">
+                          <div class="min-w-0 truncate flex-1">typescript</div>
+                          <div data-code-block-controls="true"><button>Copy</button></div>
+                        </div>
+                        <div data-code-block-source="true">
+                          <code data-language="typescript">// src/jwt.ts
+export const alg = 'EdDSA';</code>
+                        </div>
+                      </div>
+                      <div data-code-block-source="true">
+                        <code data-language="python"># app/verify.py
+def ok():
+    return True</code>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </main>
+        </body>
+      </html>
+    `;
+    const doc = parseHtml(html);
+    const scroller = doc.getElementById('chatgpt-scroller')!;
+    Object.defineProperty(scroller, 'clientHeight', { value: 400, configurable: true });
+    Object.defineProperty(scroller, 'scrollHeight', { value: 1200, configurable: true });
+    expect(findScrollableChatContainer(doc)).toBe(scroller);
+
+    const url = 'https://chatgpt.com/c/dec-2026-live-1';
+    expect(chatgptAdapter.detectConversation(doc, url)).toBe(true);
+    const captured = chatgptAdapter.capture(doc, url);
+
+    expect(captured.title).toBe('Live Dec 2026 ChatGPT Thread');
+    expect(captured.externalId).toBe('dec-2026-live-1');
+    expect(captured.hasCode).toBe(true);
+    expect(captured.messages).toHaveLength(2);
+
+    expect(captured.messages[0]?.id).toBe('turn-u1');
+    expect(captured.messages[0]?.role).toBe('user');
+    expect(captured.messages[0]?.contentMarkdown).toContain('`EdDSA`');
+    expect(captured.messages[0]?.contentMarkdown).toContain('`JWT`');
+    expect(captured.messages[0]?.codeBlocks).toEqual([]);
+
+    const assistantMsg = captured.messages[1]!;
+    expect(assistantMsg.id).toBe('turn-a1');
+    expect(assistantMsg.role).toBe('assistant');
+    expect(assistantMsg.contentMarkdown).toContain('`Ed25519`');
+    expect(assistantMsg.contentMarkdown).toContain('```typescript\n// src/jwt.ts\nexport const alg = \'EdDSA\';\n```');
+    expect(assistantMsg.contentMarkdown).toContain('```python\n# app/verify.py\ndef ok():\n    return True\n```');
+    expect(assistantMsg.contentMarkdown).not.toContain('Copy');
+    expect(assistantMsg.codeBlocks).toHaveLength(2);
+    expect(assistantMsg.codeBlocks[0]).toMatchObject({
+      language: 'typescript',
+      filename: 'jwt.ts',
+    });
+    expect(assistantMsg.codeBlocks[1]).toMatchObject({
+      language: 'python',
+      filename: 'verify.py',
+    });
+  });
+
+  it('captures live Dec 2026 Claude DOM with [data-transcript-row="true"], [data-cds], and [role="group"] code blocks', () => {
+    const html = `
+      <!doctype html>
+      <html>
+        <head><title>Claude</title></head>
+        <body>
+          <header>
+            <div role="toolbar" aria-label="Page tools">
+              <button data-cds="Button" data-action="name" aria-label="Live Dec 2026 Claude Session, rename session">
+                <span dir="auto">Live Dec 2026 Claude Session</span>
+              </button>
+            </div>
+          </header>
+          <main>
+            <div id="claude-feed" role="feed" aria-label="Chat messages">
+              <article role="article" data-transcript-row="true" data-perf-row="human" data-turn-key="cl-u1">
+                <div data-cds="UserMessage"><p>Show a Rust config loader.</p></div>
+              </article>
+              <article role="article" data-transcript-row="true" data-perf-row="assistant" data-turn-key="cl-a1">
+                <div data-cds="AssistantMessage" data-testid="assistant-message">
+                  <div data-cds="Prose" class="prose">
+                    <div class="standard-markdown" data-alluvium="true">
+                      <p>Here is the loader:</p>
+                      <div role="group" aria-label="rust code">
+                        <div data-chrome=""><span>rust</span><button>Copy</button></div>
+                        <pre class="code-block__code"><span data-copy-unwrap=""><code class="language-rust" data-highlight="final">// src/config.rs
+pub fn load() {}</code></span></pre>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </article>
+            </div>
+          </main>
+        </body>
+      </html>
+    `;
+    const doc = parseHtml(html);
+    const feed = doc.getElementById('claude-feed')!;
+    Object.defineProperty(feed, 'clientHeight', { value: 400, configurable: true });
+    Object.defineProperty(feed, 'scrollHeight', { value: 1200, configurable: true });
+    expect(findScrollableChatContainer(doc)).toBe(feed);
+
+    const url = 'https://claude.ai/chat/cl-dec-2026-1';
+    expect(claudeAdapter.detectConversation(doc, url)).toBe(true);
+    const captured = claudeAdapter.capture(doc, url);
+
+    expect(captured.title).toBe('Live Dec 2026 Claude Session');
+    expect(captured.externalId).toBe('cl-dec-2026-1');
+    expect(captured.hasCode).toBe(true);
+    expect(captured.messages).toHaveLength(2);
+    expect(captured.messages[0]?.id).toBe('cl-u1');
+    expect(captured.messages[0]?.role).toBe('user');
+    expect(captured.messages[1]?.id).toBe('cl-a1');
+    expect(captured.messages[1]?.role).toBe('assistant');
+    expect(captured.messages[1]?.contentMarkdown).toContain('```rust\n// src/config.rs');
+    expect(captured.messages[1]?.contentMarkdown).not.toMatch(/^rust\b/m);
+    expect(captured.messages[1]?.contentMarkdown).not.toContain('Copy');
+    expect(captured.messages[1]?.codeBlocks).toEqual([
+      {
+        language: 'rust',
+        filename: 'config.rs',
+        code: '// src/config.rs\npub fn load() {}',
+      },
+    ]);
+  });
+
+  it('validates worker selector-map-v1.json against RemoteSelectorResponseSchema with <=10 items per selector array', () => {
+    const raw = fs.readFileSync(
+      path.resolve(__dirname, '../../../worker/selector-map-v1.json'),
+      'utf-8',
+    );
+    const parsedJson = JSON.parse(raw) as unknown;
+    const result = RemoteSelectorResponseSchema.safeParse(parsedJson);
+    expect(result.success).toBe(true);
+    expect(raw).not.toContain('"h1"');
+    expect(raw).not.toContain('".message-bubble"');
+    expect(raw).toContain('"notebooklm"');
+    expect(raw).toContain('[data-virtualized-turn]');
+    expect(raw).toContain('[data-transcript-row=\\"true\\"]');
+  });
+
+  it('preserves full ChatGPT & Claude turns with merged selector overrides even when turns contain <ol><li>, Tailwind div.group, or multiple body sections', () => {
+    const workerJson = JSON.parse(
+      fs.readFileSync(
+        path.resolve(__dirname, '../../../worker/selector-map-v1.json'),
+        'utf-8',
+      ),
+    ) as { selectors: Record<string, Record<string, string[]>> };
+    const effectiveMap = mergeRemoteSelectorMap(DEFAULT_SELECTOR_MAP, workerJson.selectors);
+
+    const chatgptHtml = `
+      <html>
+        <head><title>Ordered List Edge Case - ChatGPT</title></head>
+        <body>
+          <main>
+            <section aria-label="Conversation">
+              <div data-virtualized-turn="true" data-turn-key="u-ol-1">
+                <div data-user-message-bubble="true">
+                  <div class="text-size-chat whitespace-pre-wrap">List 2 steps.</div>
+                </div>
+              </div>
+              <div data-virtualized-turn="true" data-turn-key="a-ol-1">
+                <div data-chatgpt-assistant-response="true" data-response-body="true">
+                  <p>Intro text that must not be dropped:</p>
+                  <ol>
+                    <li>Step one</li>
+                    <li>Step two</li>
+                  </ol>
+                </div>
+              </div>
+            </section>
+          </main>
+        </body>
+      </html>
+    `;
+    const chatgptDoc = parseHtml(chatgptHtml);
+    const chatgptCap = chatgptAdapter.capture(
+      chatgptDoc,
+      'https://chatgpt.com/c/ol-edge-1',
+      effectiveMap.chatgpt,
+    );
+    expect(chatgptCap.messages).toHaveLength(2);
+    expect(chatgptCap.messages[0]?.role).toBe('user');
+    expect(chatgptCap.messages[1]?.role).toBe('assistant');
+    expect(chatgptCap.messages[1]?.contentMarkdown).toContain('Intro text that must not be dropped:');
+    expect(chatgptCap.messages[1]?.contentMarkdown).toContain('1.  Step one');
+    expect(chatgptCap.messages[1]?.contentMarkdown).toContain('2.  Step two');
+
+    const claudeHtml = `
+      <html>
+        <head><title>Claude Multi-Group Edge Case - Claude</title></head>
+        <body>
+          <main>
+            <div role="feed" aria-label="Chat messages">
+              <article role="article" data-transcript-row="true" data-perf-row="human" data-turn-key="cl-u1">
+                <div data-cds="UserMessage"><p>Show two modules.</p></div>
+              </article>
+              <article role="article" data-transcript-row="true" data-perf-row="assistant" data-turn-key="cl-a1">
+                <div data-cds="AssistantMessage">
+                  <div data-cds="Prose" class="prose">
+                    <div class="standard-markdown" data-alluvium="true">
+                      <p>Lead-in explanation that must not collapse.</p>
+                      <div class="group"><p>Card A</p></div>
+                      <div class="group"><p>Card B</p></div>
+                    </div>
+                    <div class="standard-markdown" data-alluvium="true">
+                      <p>Second markdown section in same turn.</p>
+                      <pre><code class="language-ts">// src/b.ts\nexport const b = 2;</code></pre>
+                    </div>
+                  </div>
+                </div>
+              </article>
+            </div>
+          </main>
+        </body>
+      </html>
+    `;
+    const claudeDoc = parseHtml(claudeHtml);
+    const claudeCap = claudeAdapter.capture(
+      claudeDoc,
+      'https://claude.ai/chat/cl-group-edge-1',
+      effectiveMap.claude,
+    );
+    expect(claudeCap.messages).toHaveLength(2);
+    expect(claudeCap.messages[0]?.role).toBe('user');
+    expect(claudeCap.messages[1]?.role).toBe('assistant');
+    expect(claudeCap.messages[1]?.contentMarkdown).toContain('Lead-in explanation that must not collapse.');
+    expect(claudeCap.messages[1]?.contentMarkdown).toContain('Card A');
+    expect(claudeCap.messages[1]?.contentMarkdown).toContain('Card B');
+    expect(claudeCap.messages[1]?.contentMarkdown).toContain('Second markdown section in same turn.');
+    expect(claudeCap.messages[1]?.codeBlocks).toHaveLength(1);
+    expect(claudeCap.messages[1]?.codeBlocks[0]).toMatchObject({
+      language: 'ts',
+      filename: 'b.ts',
+    });
+  });
+
+  it('handles edge cases: Claude data-chrome filename+Copy button, <pre>-less [role="group"] code, nested data-turn-key, UserMessage+.prose role, and multi-block language isolation', () => {
+    // 1. Claude: [data-chrome] filename alongside <button>Copy</button>, <pre>-less [role="group"], nested data-turn-key, and UserMessage containing .prose
+    const claudeEdgeHtml = `
+      <html>
+        <head><title>Claude Edge Cases - Claude</title></head>
+        <body>
+          <main>
+            <div role="feed" aria-label="Chat messages">
+              <article role="article" data-transcript-row="true">
+                <div data-turn-key="nested-cl-u1" data-cds="UserMessage">
+                  <div data-cds="Prose" class="prose"><p>Check this user prompt inside prose.</p></div>
+                </div>
+              </article>
+              <article role="article" data-transcript-row="true">
+                <div data-turn-key="nested-cl-a1" data-cds="AssistantMessage">
+                  <div class="standard-markdown" data-alluvium="true">
+                    <div role="group" aria-label="typescript code">
+                      <div data-chrome=""><span>app.ts</span><button>Copy</button></div>
+                      <pre><code>export const <span class="token copy">copy</span> = 1;</code></pre>
+                    </div>
+                    <div role="group" aria-label="python code">
+                      <div data-chrome=""><span>python</span><button>Copy</button></div>
+                      <div class="code-block__code"><code>print("no-pre")</code></div>
+                    </div>
+                    <pre><code>plain block without language</code></pre>
+                  </div>
+                </div>
+              </article>
+            </div>
+          </main>
+        </body>
+      </html>
+    `;
+    const claudeDoc = parseHtml(claudeEdgeHtml);
+    const claudeCap = claudeAdapter.capture(claudeDoc, 'https://claude.ai/chat/cl-edge-cases');
+    expect(claudeCap.messages).toHaveLength(2);
+    expect(claudeCap.messages[0]?.id).toBe('nested-cl-u1');
+    expect(claudeCap.messages[0]?.role).toBe('user');
+    expect(claudeCap.messages[1]?.id).toBe('nested-cl-a1');
+    expect(claudeCap.messages[1]?.role).toBe('assistant');
+    expect(claudeCap.messages[1]?.codeBlocks).toHaveLength(3);
+    expect(claudeCap.messages[1]?.codeBlocks[0]).toEqual({
+      language: 'typescript',
+      filename: 'app.ts',
+      code: 'export const copy = 1;',
+    });
+    expect(claudeCap.messages[1]?.codeBlocks[1]).toEqual({
+      language: 'python',
+      code: 'print("no-pre")',
+    });
+    expect(claudeCap.messages[1]?.codeBlocks[2]).toEqual({
+      language: 'text',
+      code: 'plain block without language',
+    });
+    expect(claudeCap.messages[1]?.contentMarkdown).toContain('```python\nprint("no-pre")\n```');
+    expect(claudeCap.messages[1]?.contentMarkdown).toContain('export const copy = 1;');
+    expect(claudeCap.messages[1]?.contentMarkdown).not.toContain('Copy');
+
+    // 2. ChatGPT: nested data-turn-key, User turn with inner .markdown, and standalone .group/user-message + [data-chatgpt-assistant-response]
+    const chatgptNestedHtml = `
+      <html>
+        <head><title>ChatGPT Edge Cases - ChatGPT</title></head>
+        <body>
+          <main>
+            <div data-virtualized-turn="true">
+              <div data-turn-key="nested-gpt-u1" class="group/user-message">
+                <div class="markdown"><p>User prompt in markdown div</p></div>
+              </div>
+            </div>
+            <div data-virtualized-turn="true">
+              <div data-turn-key="nested-gpt-a1" data-chatgpt-assistant-response="true">
+                <div data-response-body="true"><p>Assistant reply</p></div>
+              </div>
+            </div>
+          </main>
+        </body>
+      </html>
+    `;
+    const gptDoc1 = parseHtml(chatgptNestedHtml);
+    const gptCap1 = chatgptAdapter.capture(gptDoc1, 'https://chatgpt.com/c/gpt-edge-1');
+    expect(gptCap1.messages).toHaveLength(2);
+    expect(gptCap1.messages[0]?.id).toBe('nested-gpt-u1');
+    expect(gptCap1.messages[0]?.role).toBe('user');
+    expect(gptCap1.messages[1]?.id).toBe('nested-gpt-a1');
+    expect(gptCap1.messages[1]?.role).toBe('assistant');
+
+    const chatgptDirectHtml = `
+      <html>
+        <body>
+          <main>
+            <div class="group/user-message"><p>Direct user group</p></div>
+            <div data-chatgpt-assistant-response="true"><p>Direct assistant response</p></div>
+          </main>
+        </body>
+      </html>
+    `;
+    const gptDoc2 = parseHtml(chatgptDirectHtml);
+    const gptCap2 = chatgptAdapter.capture(gptDoc2, 'https://chatgpt.com/c/gpt-edge-2');
+    expect(gptCap2.messages).toHaveLength(2);
+    expect(gptCap2.messages[0]?.role).toBe('user');
+    expect(gptCap2.messages[1]?.role).toBe('assistant');
+
+    // 3. Claude: non-article [data-perf-row] fallback
+    const claudePerfHtml = `
+      <html>
+        <body>
+          <main>
+            <div data-perf-row="human"><p>Perf human</p></div>
+            <div data-perf-row="assistant"><div class="prose"><p>Perf assistant</p></div></div>
+          </main>
+        </body>
+      </html>
+    `;
+    const claudePerfCap = claudeAdapter.capture(parseHtml(claudePerfHtml), 'https://claude.ai/chat/cl-perf');
+    expect(claudePerfCap.messages).toHaveLength(2);
+    expect(claudePerfCap.messages[0]?.role).toBe('user');
+    expect(claudePerfCap.messages[1]?.role).toBe('assistant');
+  });
+
+  it('preserves underscores/operators in inline-code spans, newlines in <code>-less line-div code blocks, and .cm-copy tokens', () => {
+    const html = `
+      <div class="markdown">
+        <p>Check <span data-markdown-copy="inline-code">user_id</span>, <span data-markdown-copy="inline-code">a * b</span>, <span data-markdown-copy="inline-code">arr[0]</span>, and <span data-markdown-copy="inline-code">\`raw\`</span>.</p>
+        <div data-code-block="true">
+          <div data-markdown-copy="exclude"><span>python</span><button>Copy</button></div>
+          <div data-code-block-source="true">
+            <div class="cm-line"># app/demo.py</div>
+            <div class="cm-line">def <span class="cm-copy">copy</span>(x):</div>
+            <div class="cm-line"><br></div>
+            <div class="cm-line">    return x + 1</div>
+          </div>
+        </div>
+      </div>
+    `;
+    const doc = parseHtml(html);
+    const md = htmlElementToMarkdown(doc.querySelector('.markdown')!);
+    expect(md).toContain('`user_id`');
+    expect(md).toContain('`a * b`');
+    expect(md).toContain('`arr[0]`');
+    expect(md).not.toContain('user\\_id');
+    expect(md).toContain('`` `raw` ``');
+    expect(md).toContain('```python\n# app/demo.py\ndef copy(x):\n\n    return x + 1\n```');
+
+    const blocks = extractCodeBlocks(doc.querySelector('.markdown')!);
+    expect(blocks).toEqual([
+      {
+        language: 'python',
+        filename: 'demo.py',
+        code: '# app/demo.py\ndef copy(x):\n\n    return x + 1',
+      },
+    ]);
+  });
+
+  it('handles Claude UserMessage wrapping [data-testid="chat-message-content"], sibling code blocks outside messageBody, hybrid turns, and KV selector reordering', () => {
+    // 1. Claude: UserMessage wrapping generic [data-testid="chat-message-content"] must remain role='user',
+    //    empty body placeholder must not shadow .standard-markdown, and sibling code outside body must stay in contentMarkdown
+    const claudeHtml = `
+      <html>
+        <body>
+          <main>
+            <article role="article" data-transcript-row="true" data-turn-key="u1">
+              <div data-cds="UserMessage">
+                <div data-testid="chat-message-content"><p>Explain Raft consensus.</p></div>
+              </div>
+            </article>
+            <article role="article" data-transcript-row="true" data-turn-key="a1">
+              <div data-cds="AssistantMessage">
+                <div class="standard-markdown" data-alluvium="true"></div>
+                <div class="prose"><p>Raft elects a leader via majority quorum:</p></div>
+                <div role="group" aria-label="go code">
+                  <div data-chrome=""><span>raft.go</span><button>Copy</button></div>
+                  <pre><code>func vote() bool { return true }</code></pre>
+                </div>
+              </div>
+            </article>
+          </main>
+        </body>
+      </html>
+    `;
+    const claudeCap = claudeAdapter.capture(parseHtml(claudeHtml), 'https://claude.ai/chat/cl-role-and-sibling');
+    expect(claudeCap.messages).toHaveLength(2);
+    expect(claudeCap.messages[0]?.role).toBe('user');
+    expect(claudeCap.messages[1]?.role).toBe('assistant');
+    expect(claudeCap.messages[1]?.contentMarkdown).toContain('Raft elects a leader via majority quorum:');
+    expect(claudeCap.messages[1]?.contentMarkdown).toContain('```go\nfunc vote() bool { return true }\n```');
+    expect(claudeCap.messages[1]?.codeBlocks[0]?.filename).toBe('raft.go');
+
+    // 2. Hybrid ChatGPT turns + sibling [data-code-block="true"] outside [data-markdown-text-style="assistant-message"]
+    const chatgptHybridHtml = `
+      <html>
+        <body>
+          <main>
+            <div data-virtualized-turn="true" data-turn-key="hy-u1">
+              <div data-user-message-bubble="true">Show SQL query.</div>
+            </div>
+            <article data-message-author-role="assistant" data-message-id="hy-a1">
+              <div data-chatgpt-assistant-response="true">
+                <div data-markdown-text-style="assistant-message"><p>Run this query:</p></div>
+                <div data-code-block="true">
+                  <div data-markdown-copy="exclude"><div class="truncate">sql</div></div>
+                  <div data-code-block-source="true"><code>SELECT 1;</code></div>
+                </div>
+              </div>
+            </article>
+          </main>
+        </body>
+      </html>
+    `;
+    const gptHybrid = chatgptAdapter.capture(parseHtml(chatgptHybridHtml), 'https://chatgpt.com/c/hybrid-1');
+    expect(gptHybrid.messages).toHaveLength(2);
+    expect(gptHybrid.messages[0]?.role).toBe('user');
+    expect(gptHybrid.messages[1]?.role).toBe('assistant');
+    expect(gptHybrid.messages[1]?.contentMarkdown).toContain('Run this query:');
+    expect(gptHybrid.messages[1]?.contentMarkdown).toContain('```sql\nSELECT 1;\n```');
+
+    // 3. Merged KV hotfix reordering an existing selector ([data-message-author-role]) ahead of broken [data-virtualized-turn] wrapper
+    const reorderedMap = mergeRemoteSelectorMap(DEFAULT_SELECTOR_MAP, {
+      chatgpt: {
+        turnContainer: ['[data-message-author-role]'],
+      },
+    });
+    const brokenOuterHtml = `
+      <html>
+        <body>
+          <main>
+            <div data-virtualized-turn="true">
+              <div data-message-author-role="user">First turn</div>
+              <div data-message-author-role="assistant"><div class="markdown"><p>Second turn</p></div></div>
+            </div>
+          </main>
+        </body>
+      </html>
+    `;
+    const reorderedCap = chatgptAdapter.capture(
+      parseHtml(brokenOuterHtml),
+      'https://chatgpt.com/c/reordered-kv',
+      reorderedMap.chatgpt,
+    );
+    expect(reorderedCap.messages).toHaveLength(2);
+    expect(reorderedCap.messages[0]?.contentMarkdown).toContain('First turn');
+    expect(reorderedCap.messages[1]?.contentMarkdown).toContain('Second turn');
   });
 });

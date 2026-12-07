@@ -3,11 +3,13 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { Download, Menu, X } from 'lucide-react';
+import InstallExtensionModal, { openInstallExtensionModal } from './InstallExtensionModal';
 
 export default function Navbar() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   return (
+    <>
     <header className="sticky top-0 z-50 w-full border-b border-slate-800/80 bg-[#030712]/90 backdrop-blur-md transition-all">
       <div className="mx-auto flex max-w-7xl items-center justify-between px-3 sm:px-6 lg:px-8 h-16">
         {/* Brand */}
@@ -28,51 +30,51 @@ export default function Navbar() {
 
         {/* Desktop Navigation Links (Visible on lg and above with adaptive spacing to prevent collisions on tablets / small laptops) */}
         <nav className="hidden lg:flex items-center gap-2.5 xl:gap-6 text-xs xl:text-sm font-medium text-slate-300">
-          <a
-            href="#how-it-works"
+          <Link
+            href="/#how-it-works"
             className="hover:text-white transition-colors hover:-translate-y-0.5 transform duration-150 whitespace-nowrap"
           >
             How It Works
-          </a>
-          <a
-            href="#features"
+          </Link>
+          <Link
+            href="/#features"
             className="hover:text-white transition-colors hover:-translate-y-0.5 transform duration-150 whitespace-nowrap"
           >
             Features
-          </a>
-          <a
-            href="#live-demo"
+          </Link>
+          <Link
+            href="/#live-demo"
             className="flex items-center gap-1.5 hover:text-white transition-colors hover:-translate-y-0.5 transform duration-150 whitespace-nowrap"
           >
             <span>Live Side Panel</span>
             <span className="hidden xl:inline-block px-1.5 py-0.5 text-[10px] font-semibold bg-blue-600/30 text-blue-300 rounded border border-blue-500/30">
               Interactive
             </span>
-          </a>
-          <a
-            href="#compare"
+          </Link>
+          <Link
+            href="/#compare"
             className="hover:text-white transition-colors hover:-translate-y-0.5 transform duration-150 whitespace-nowrap"
           >
             Model Compare
-          </a>
-          <a
-            href="#security"
+          </Link>
+          <Link
+            href="/#security"
             className="hover:text-white transition-colors hover:-translate-y-0.5 transform duration-150 whitespace-nowrap"
           >
             Security
-          </a>
-          <a
-            href="#pricing"
+          </Link>
+          <Link
+            href="/#pricing"
             className="hover:text-white transition-colors hover:-translate-y-0.5 transform duration-150 whitespace-nowrap"
           >
             Pricing
-          </a>
-          <a
-            href="#guides"
+          </Link>
+          <Link
+            href="/#guides"
             className="hover:text-white transition-colors hover:-translate-y-0.5 transform duration-150 whitespace-nowrap"
           >
             Guides
-          </a>
+          </Link>
         </nav>
 
         {/* Desktop Right Actions */}
@@ -83,13 +85,14 @@ export default function Navbar() {
           >
             Report Issue
           </Link>
-          <a
-            href="#pricing"
+          <button
+            type="button"
+            onClick={openInstallExtensionModal}
             className="relative inline-flex items-center gap-2 px-3.5 xl:px-4 py-2 text-xs font-semibold text-white bg-gradient-to-r from-blue-600 to-indigo-600 rounded-lg hover:from-blue-500 hover:to-indigo-500 shadow-md shadow-blue-500/25 active:scale-95 transition-all whitespace-nowrap"
           >
             <Download className="w-3.5 h-3.5" />
             <span>Get Extension</span>
-          </a>
+          </button>
         </div>
 
         {/* Mobile / Tablet Menu Toggle */}
@@ -107,56 +110,56 @@ export default function Navbar() {
       {mobileMenuOpen && (
         <div className="lg:hidden border-b border-slate-800 bg-[#070d1d] px-4 pt-3 pb-5 space-y-3 animate-in fade-in slide-in-from-top-2 duration-200 max-h-[calc(100dvh-4rem)] overflow-y-auto">
           <div className="flex flex-col space-y-1.5 text-sm font-medium text-slate-300">
-            <a
-              href="#how-it-works"
+            <Link
+              href="/#how-it-works"
               onClick={() => setMobileMenuOpen(false)}
               className="px-3 py-2 rounded-lg hover:bg-slate-800/60 hover:text-white"
             >
               How It Works
-            </a>
-            <a
-              href="#features"
+            </Link>
+            <Link
+              href="/#features"
               onClick={() => setMobileMenuOpen(false)}
               className="px-3 py-2 rounded-lg hover:bg-slate-800/60 hover:text-white"
             >
               Features
-            </a>
-            <a
-              href="#live-demo"
+            </Link>
+            <Link
+              href="/#live-demo"
               onClick={() => setMobileMenuOpen(false)}
               className="px-3 py-2 rounded-lg hover:bg-slate-800/60 hover:text-white flex items-center justify-between"
             >
               <span>Interactive Live Demo</span>
               <span className="text-[10px] bg-blue-600/30 text-blue-300 px-1.5 py-0.5 rounded">Demo</span>
-            </a>
-            <a
-              href="#compare"
+            </Link>
+            <Link
+              href="/#compare"
               onClick={() => setMobileMenuOpen(false)}
               className="px-3 py-2 rounded-lg hover:bg-slate-800/60 hover:text-white"
             >
               Model Compare Panel
-            </a>
-            <a
-              href="#security"
+            </Link>
+            <Link
+              href="/#security"
               onClick={() => setMobileMenuOpen(false)}
               className="px-3 py-2 rounded-lg hover:bg-slate-800/60 hover:text-white"
             >
               Security Guarantee
-            </a>
-            <a
-              href="#pricing"
+            </Link>
+            <Link
+              href="/#pricing"
               onClick={() => setMobileMenuOpen(false)}
               className="px-3 py-2 rounded-lg hover:bg-slate-800/60 hover:text-white"
             >
               Pricing
-            </a>
-            <a
-              href="#guides"
+            </Link>
+            <Link
+              href="/#guides"
               onClick={() => setMobileMenuOpen(false)}
               className="px-3 py-2 rounded-lg hover:bg-slate-800/60 hover:text-white"
             >
               Workflow Guides
-            </a>
+            </Link>
             <Link
               href="/report"
               onClick={() => setMobileMenuOpen(false)}
@@ -173,17 +176,22 @@ export default function Navbar() {
             </Link>
           </div>
           <div className="pt-2 border-t border-slate-800">
-            <a
-              href="#pricing"
-              onClick={() => setMobileMenuOpen(false)}
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                openInstallExtensionModal();
+              }}
               className="flex items-center justify-center gap-2 w-full px-4 py-2.5 text-sm font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-500 shadow-md shadow-blue-600/30 active:scale-95 transition-all"
             >
               <Download className="w-4 h-4" />
               <span>Get VaultAI Extension</span>
-            </a>
+            </button>
           </div>
         </div>
       )}
     </header>
+    <InstallExtensionModal />
+    </>
   );
 }

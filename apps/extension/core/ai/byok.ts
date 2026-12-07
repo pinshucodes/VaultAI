@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { Conversation } from '../schema/conversation';
+import { redactSecretsAndPii } from '../security/redactor';
 
 export type ByokProvider = 'gemini' | 'openai';
 
@@ -39,6 +40,10 @@ export async function saveByokConfig(config: ByokConfig): Promise<void> {
   });
 }
 
+export async function clearByokConfig(): Promise<void> {
+  await chrome.storage.local.remove(BYOK_STORAGE_KEY);
+}
+
 export function computeCosineSimilarity(a: number[], b: number[]): number {
   if (a.length === 0 || a.length !== b.length) return 0;
   let dot = 0;
@@ -69,6 +74,33 @@ export function rankBySemanticSimilarity(
     .slice(0, topK);
 }
 
+function parseAutoTagJson(rawText: string): AutoTagSuggestion {
+  const unwrapped = rawText
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  const parsed = JSON.parse(unwrapped || '{}') as {
+    suggestedTitle?: unknown;
+    suggestedTags?: unknown;
+  };
+  const title =
+    typeof parsed.suggestedTitle === 'string' && parsed.suggestedTitle.trim()
+      ? parsed.suggestedTitle.trim().slice(0, 120)
+      : 'AI Tagged Conversation';
+  const tags = Array.isArray(parsed.suggestedTags)
+    ? parsed.suggestedTags
+        .filter((t): t is string => typeof t === 'string')
+        .map((t) => t.trim().toLowerCase().slice(0, 32))
+        .filter(Boolean)
+        .slice(0, 6)
+    : [];
+  return AutoTagResponseSchema.parse({
+    suggestedTitle: title,
+    suggestedTags: tags,
+  });
+}
+
 /**
  * Calls the user's own Gemini or OpenAI API key directly from the browser
  * (zero VaultAI backend inference cost) to suggest a concise title and tags.
@@ -78,10 +110,11 @@ export async function suggestTitleAndTags(
   config: ByokConfig,
   fetchImpl: typeof fetch = fetch,
 ): Promise<AutoTagSuggestion> {
-  const excerpt = conversation.messages
+  const rawExcerpt = conversation.messages
     .slice(0, 6)
     .map((m) => `[${m.role}]: ${m.contentMarkdown.slice(0, 400)}`)
     .join('\n\n');
+  const excerpt = redactSecretsAndPii(rawExcerpt).text;
 
   const prompt = [
     'Return ONLY valid JSON with keys "suggestedTitle" (concise, max 60 chars) and "suggestedTags" (array of 2-5 lowercase kebab-case tags).',
@@ -104,7 +137,7 @@ export async function suggestTitleAndTags(
       candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
     };
     const rawText = json.candidates?.[0]?.content?.parts?.[0]?.text ?? '{}';
-    return AutoTagResponseSchema.parse(JSON.parse(rawText));
+    return parseAutoTagJson(rawText);
   }
 
   const res = await fetchImpl('https://api.openai.com/v1/chat/completions', {
@@ -124,5 +157,5 @@ export async function suggestTitleAndTags(
     choices?: Array<{ message?: { content?: string } }>;
   };
   const rawText = json.choices?.[0]?.message?.content ?? '{}';
-  return AutoTagResponseSchema.parse(JSON.parse(rawText));
+  return parseAutoTagJson(rawText);
 }

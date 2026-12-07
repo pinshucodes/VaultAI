@@ -99,17 +99,12 @@ describe('Dexie Local Vault Repository (W1-03 & W3-02)', () => {
     expect(all).toHaveLength(1);
   });
 
-  it('supports folder rename/delete and enforces Free-tier folder and tag limits', async () => {
+  it('supports folder rename/delete and allows unlimited folders and tags on Free tier', async () => {
     const f1 = await createFolder('Work', null, testDb);
     await createFolder('Research', null, testDb);
     await createFolder('Personal', null, testDb);
-
-    // 4th folder blocked on Free tier
-    await expect(createFolder('Overflow', null, testDb)).rejects.toThrow(/up to 3 folders/i);
-
-    // Pro bypasses limit
-    const proFolder = await createFolder('Unlimited Pro', null, testDb, { isPro: true });
-    expect(proFolder.name).toBe('Unlimited Pro');
+    const f4 = await createFolder('Unlimited Free', null, testDb);
+    expect(f4.name).toBe('Unlimited Free');
 
     const renamed = await renameFolder(f1.id, 'Work / Backend', testDb);
     expect(renamed?.name).toBe('Work / Backend');
@@ -138,9 +133,8 @@ describe('Dexie Local Vault Repository (W1-03 & W3-02)', () => {
     expect((await listFolders(testDb)).some((f) => f.id === f1.id)).toBe(false);
 
     const elevenTags = Array.from({ length: 11 }, (_, i) => `tag${i}`);
-    await expect(
-      updateConversationTags(conversation.id, elevenTags, { isPro: false }, testDb),
-    ).rejects.toThrow(/up to 10 unique tags/i);
+    const tagged = await updateConversationTags(conversation.id, elevenTags, { isPro: false }, testDb);
+    expect(tagged?.tags).toHaveLength(11);
   });
 
   it('retrieves unique tags using uniqueKeys() with case-insensitive deduplication and alphabetical sorting', async () => {

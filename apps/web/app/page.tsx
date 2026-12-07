@@ -10,17 +10,18 @@ import PricingSection from '../components/PricingSection';
 import GuidesSection from '../components/GuidesSection';
 import FaqSection from '../components/FaqSection';
 import Footer from '../components/Footer';
-import { ArrowRight, Shield, Download, Sparkles, Terminal } from 'lucide-react';
+import { GetExtensionButton } from '../components/InstallExtensionModal';
+import { ArrowRight, Shield, Sparkles, Terminal } from 'lucide-react';
 
 const MONTHLY_URL =
   process.env.NEXT_PUBLIC_DODO_CHECKOUT_MONTHLY ||
-  'https://test.checkout.dodopayments.com/buy/pdt_0NtRKIZLEKE7jfPfvf68X?quantity=1';
+  'https://checkout.dodopayments.com/buy/pdt_0NtZEPO2caKoPTI0BchLW?quantity=1&redirect_url=https://vaultai.itsstoic.online%2Fwelcome';
 const ANNUAL_URL =
   process.env.NEXT_PUBLIC_DODO_CHECKOUT_ANNUAL ||
-  'https://test.checkout.dodopayments.com/buy/pdt_0NtRJacvk2h95WZSBwfA2?quantity=1';
+  'https://checkout.dodopayments.com/buy/pdt_0NtZEPCsaoJMozXd3O3to?quantity=1&redirect_url=https://vaultai.itsstoic.online%2Fwelcome';
 const LIFETIME_URL =
   process.env.NEXT_PUBLIC_DODO_CHECKOUT_LIFETIME ||
-  'https://test.checkout.dodopayments.com/buy/pdt_0NtRIkadCwei859m8PC0X?quantity=1';
+  'https://checkout.dodopayments.com/buy/pdt_0NtZEPZ6YLvLYryC0LZv8?quantity=1&redirect_url=https://vaultai.itsstoic.online%2Fwelcome';
 
 export default function HomePage() {
   return (
@@ -80,14 +81,11 @@ export default function HomePage() {
           </p>
 
           <div className="mt-8 flex flex-col sm:flex-row items-center justify-center gap-4">
-            <a
-              href="#pricing"
+            <GetExtensionButton
+              label="Get VaultAI for Chrome & Edge"
+              showArrow
               className="group inline-flex items-center justify-center gap-2 px-8 py-4 text-sm sm:text-base font-bold text-white bg-gradient-to-r from-blue-600 to-indigo-600 rounded-xl hover:from-blue-500 hover:to-indigo-500 shadow-xl shadow-blue-500/30 active:scale-95 transition-all w-full sm:w-auto"
-            >
-              <Download className="w-4 h-4" />
-              <span>Get VaultAI for Chrome &amp; Edge</span>
-              <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
-            </a>
+            />
 
             <a
               href="#live-demo"

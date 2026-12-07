@@ -756,8 +756,15 @@ describe('Tier 1: Comprehensive Feature Coverage Suite (R1 to R6)', () => {
 
       const freeEntitlements = getEntitlements(freeState);
       expect(freeEntitlements.isPro).toBe(false);
-      expect(freeEntitlements.maxFolders).toBe(3);
-      expect(freeEntitlements.canExportStyledPdf).toBe(false);
+      expect(freeEntitlements.maxFolders).toBe(Infinity);
+      expect(freeEntitlements.maxPrompts).toBe(Infinity);
+      expect(freeEntitlements.maxMcpSnapshotConversations).toBe(3);
+      expect(freeEntitlements.dailyPdfLimit).toBe(2);
+      expect(freeEntitlements.canUsePremiumPdfThemes).toBe(false);
+      expect(freeEntitlements.canExportDocx).toBe(false);
+      expect(freeEntitlements.canUseByokAiTag).toBe(true);
+      expect(freeEntitlements.canExportStyledPdf).toBe(true);
+      expect(getEntitlements(freeState, Date.now(), 0).canExportStyledPdf).toBe(false);
 
       const proState: LicenseState = {
         tier: 'lifetime',
@@ -770,6 +777,8 @@ describe('Tier 1: Comprehensive Feature Coverage Suite (R1 to R6)', () => {
       const proEntitlements = getEntitlements(proState);
       expect(proEntitlements.isPro).toBe(true);
       expect(proEntitlements.maxFolders).toBe(Infinity);
+      expect(proEntitlements.maxMcpSnapshotConversations).toBe(Infinity);
+      expect(proEntitlements.canExportDocx).toBe(true);
       expect(proEntitlements.canExportStyledPdf).toBe(true);
     });
 

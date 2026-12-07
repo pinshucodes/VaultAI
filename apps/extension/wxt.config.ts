@@ -3,10 +3,10 @@ import { defineConfig } from 'wxt';
 export default defineConfig({
   modules: ['@wxt-dev/module-react'],
   manifest: {
-    name: 'VaultAI — AI Chat Exporter & Organiser (ChatGPT, Claude, Gemini, DeepSeek)',
+    name: 'VaultAI — Multi-LLM Chat Exporter & Organiser',
     short_name: 'VaultAI',
     description:
-      'Local-first Side Panel workspace to capture, organise, search, and export conversations from ChatGPT, Claude, Gemini, and DeepSeek.',
+      'Local-first Side Panel workspace to capture, search, and export ChatGPT, Claude, Gemini, DeepSeek, Perplexity, Grok & NotebookLM.',
     version: '1.0.0',
     icons: {
       16: 'icon/16.png',
@@ -37,6 +37,14 @@ export default defineConfig({
     },
     side_panel: {
       default_path: 'sidepanel.html',
+    },
+    commands: {
+      'capture-current-chat': {
+        suggested_key: {
+          default: 'Alt+S',
+        },
+        description: 'Capture the active AI conversation into VaultAI',
+      },
     },
   },
 });

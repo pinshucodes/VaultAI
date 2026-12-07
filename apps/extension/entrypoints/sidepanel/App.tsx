@@ -1,23 +1,49 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Archive,
   BookMarked,
   Code2,
   Crosshair,
   Download,
+  ExternalLink,
+  FileJson,
   FolderPlus,
+  FolderSync,
   GitCompare,
+  Lock,
   Pin,
   RefreshCw,
   Search,
   Settings,
   Sparkles,
+  Star,
   Trash2,
+  Upload,
 } from 'lucide-react';
 import {
+  buildBulkVaultZip,
+  exportVaultMcpSnapshot,
+} from '@/core/exporters/bulk-export';
+import { triggerFileDownload } from '@/core/exporters/formats';
+import {
+  clearPersistedSyncDirectory,
+  getOrPickSyncDirectory,
+  getPersistedSyncDirectory,
+  isFileSystemAccessSupported,
+  syncVaultToDirectory,
+} from '@/core/exporters/obsidian-fs';
+import {
   DEFAULT_LICENSE_STATE,
+  DODO_CONFIG,
   getCachedLicenseState,
 } from '@/core/licensing/dodo';
 import { getEntitlements } from '@/core/licensing/entitlements';
+import {
+  DAILY_FREE_PDF_LIMIT,
+  DAILY_PDF_QUOTA_KEY,
+  getRemainingDailyPdfQuota,
+} from '@/core/licensing/usage-quota';
+import { LicenseStateSchema } from '@/core/schema/conversation';
 import type {
   AckResponse,
   ActiveTabStatusResponse,
@@ -37,11 +63,14 @@ import {
   deleteConversation,
   deleteFolder,
   listAllTags,
+  listConversations,
   listFolders,
   toggleConversationPin,
 } from '@/core/storage/db';
+import { seedSampleVault } from '@/core/storage/sample-vault';
 import {
   DEFAULT_SETTINGS,
+  SETTINGS_KEY,
   getSettings,
   updateSettings,
   type VaultSettings,
@@ -52,6 +81,16 @@ import { PromptsPanel } from './components/PromptsPanel';
 import { SettingsModal } from './components/SettingsModal';
 
 type ActiveView = 'list' | 'settings' | 'prompts' | 'compare';
+
+const QUICK_OPEN_PLATFORMS: Array<{ label: string; url: string }> = [
+  { label: 'ChatGPT', url: 'https://chatgpt.com' },
+  { label: 'Claude', url: 'https://claude.ai' },
+  { label: 'Gemini', url: 'https://gemini.google.com' },
+  { label: 'DeepSeek', url: 'https://chat.deepseek.com' },
+  { label: 'Perplexity', url: 'https://www.perplexity.ai' },
+  { label: 'Grok', url: 'https://grok.com' },
+  { label: 'NotebookLM', url: 'https://notebooklm.google.com' },
+];
 
 const PLATFORM_BADGES: Record<string, string> = {
   chatgpt: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
@@ -65,6 +104,7 @@ const PLATFORM_BADGES: Record<string, string> = {
 
 export function App() {
   const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [allConversations, setAllConversations] = useState<Conversation[]>([]);
   const [folders, setFolders] = useState<Folder[]>([]);
   const [allTags, setAllTags] = useState<string[]>([]);
   const [selected, setSelected] = useState<Conversation | null>(null);
@@ -78,26 +118,46 @@ export function App() {
   const [folderFilter, setFolderFilter] = useState<string>('ALL');
   const [tagFilter, setTagFilter] = useState<string>('');
   const [hasCodeOnly, setHasCodeOnly] = useState(false);
+  const [starredOnly, setStarredOnly] = useState(false);
   const [newFolderName, setNewFolderName] = useState('');
   const [showFolderForm, setShowFolderForm] = useState(false);
 
   const [isCapturing, setIsCapturing] = useState(false);
+  const [potentiallyTruncated, setPotentiallyTruncated] = useState(false);
+  const [dailyPdfRemaining, setDailyPdfRemaining] = useState(DAILY_FREE_PDF_LIMIT);
+  const [showBulkExport, setShowBulkExport] = useState(false);
+  const [bulkRedactSecrets, setBulkRedactSecrets] = useState(true);
+  const [bulkUpgradeFeature, setBulkUpgradeFeature] = useState<string | null>(null);
+  const [linkedSyncDirName, setLinkedSyncDirName] = useState<string | null>(null);
+  const [isBulkBusy, setIsBulkBusy] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const entitlements = useMemo(() => getEntitlements(license), [license]);
+  const entitlements = useMemo(
+    () => getEntitlements(license, Date.now(), dailyPdfRemaining),
+    [license, dailyPdfRemaining],
+  );
+
+  const refreshPdfQuota = useCallback(async () => {
+    setDailyPdfRemaining(await getRemainingDailyPdfQuota());
+  }, []);
 
   const refreshMeta = useCallback(async () => {
-    const [folderList, tagList] = await Promise.all([
+    const [folderList, tagList, allList] = await Promise.all([
       listFolders(),
       listAllTags(),
+      listConversations(),
     ]);
     setFolders(folderList);
     setAllTags(tagList);
+    setAllConversations(allList);
   }, []);
 
   const refreshVault = useCallback(async () => {
-    const items = await vaultSearch.search(query, {
+    const effectiveQuery = starredOnly
+      ? `${query} has:bookmark`.trim()
+      : query;
+    const items = await vaultSearch.search(effectiveQuery, {
       platform: platformFilter || undefined,
       folderId:
         folderFilter === 'ALL'
@@ -109,7 +169,14 @@ export function App() {
       hasCodeOnly: hasCodeOnly || undefined,
     });
     setConversations(items);
-  }, [query, platformFilter, folderFilter, tagFilter, hasCodeOnly]);
+  }, [query, platformFilter, folderFilter, tagFilter, hasCodeOnly, starredOnly]);
+
+  const refreshVaultRef = useRef(refreshVault);
+  refreshVaultRef.current = refreshVault;
+  const refreshMetaRef = useRef(refreshMeta);
+  refreshMetaRef.current = refreshMeta;
+  const selectedIdRef = useRef<string | null>(null);
+  selectedIdRef.current = selected?.id ?? null;
 
   const refreshTabStatus = useCallback(async () => {
     try {
@@ -131,8 +198,14 @@ export function App() {
   useEffect(() => {
     void refreshMeta();
     void refreshTabStatus();
+    void refreshPdfQuota();
     void getSettings().then(setSettings);
     void getCachedLicenseState().then(setLicense);
+    if (isFileSystemAccessSupported()) {
+      void getPersistedSyncDirectory({ promptIfNeeded: false }).then((h) => {
+        if (h) setLinkedSyncDirName(h.name);
+      });
+    }
 
     const handleTabActivated = () => {
       setErrorMessage(null);
@@ -140,7 +213,12 @@ export function App() {
       void refreshTabStatus();
     };
 
-    const handleTabUpdated = (_tabId: number, changeInfo: chrome.tabs.TabChangeInfo) => {
+    const handleTabUpdated = (
+      _tabId: number,
+      changeInfo: chrome.tabs.TabChangeInfo,
+      tab?: chrome.tabs.Tab,
+    ) => {
+      if (tab && !tab.active) return;
       if (changeInfo.status === 'complete' || changeInfo.url) {
         setErrorMessage(null);
         setStatusMessage(null);
@@ -148,23 +226,75 @@ export function App() {
       }
     };
 
-    const handleRuntimeMessage = (msg: unknown) => {
+    const handleRuntimeMessage = (
+      msg: unknown,
+      sender: chrome.runtime.MessageSender,
+    ) => {
+      if (!sender?.id || sender.id !== chrome.runtime.id) {
+        return;
+      }
+      if (
+        typeof msg === 'object' &&
+        msg !== null &&
+        'type' in msg &&
+        msg.type === 'VAULT_CAPTURE_ERROR'
+      ) {
+        const errPayload = msg as { error?: unknown };
+        setErrorMessage(
+          typeof errPayload.error === 'string' && errPayload.error
+            ? errPayload.error
+            : 'Capture failed.',
+        );
+        setStatusMessage(null);
+        return;
+      }
       if (
         typeof msg === 'object' &&
         msg !== null &&
         'type' in msg &&
         msg.type === 'VAULT_CONVERSATION_SAVED'
       ) {
-        const payload = msg as unknown as { conversation: Conversation; isNew: boolean };
-        void Promise.all([refreshVault(), refreshMeta()]);
-        setSelected(payload.conversation);
-        setActiveView('list');
+        const payload = msg as unknown as {
+          conversation?: Conversation;
+          isNew?: boolean;
+        };
+        const conv = payload.conversation;
+        if (
+          !conv ||
+          typeof conv.id !== 'string' ||
+          typeof conv.title !== 'string' ||
+          !Array.isArray(conv.messages)
+        ) {
+          return;
+        }
+        void Promise.all([refreshVaultRef.current(), refreshMetaRef.current()]);
+        if (selectedIdRef.current === conv.id) {
+          setSelected(conv);
+        }
         setStatusMessage(
           payload.isNew
-            ? `Captured "${payload.conversation.title}" (${payload.conversation.messages.length} turns).`
-            : `Updated "${payload.conversation.title}" (${payload.conversation.messages.length} turns).`,
+            ? `Captured "${conv.title}" (${conv.messages.length} turns).`
+            : `Updated "${conv.title}" (${conv.messages.length} turns).`,
         );
         setErrorMessage(null);
+      }
+    };
+
+    const handleStorageChanged = (
+      changes: Record<string, chrome.storage.StorageChange>,
+      areaName: string,
+    ) => {
+      if (areaName !== 'local') return;
+      if (changes.vaultai_license_state_v1) {
+        const parsed = LicenseStateSchema.safeParse(changes.vaultai_license_state_v1.newValue);
+        setLicense(parsed.success ? parsed.data : DEFAULT_LICENSE_STATE);
+      }
+      if (changes[SETTINGS_KEY]) {
+        const next = changes[SETTINGS_KEY].newValue as Partial<VaultSettings> | undefined;
+        setSettings({ ...DEFAULT_SETTINGS, ...(next ?? {}) });
+      }
+      if (changes[DAILY_PDF_QUOTA_KEY]) {
+        void refreshPdfQuota();
       }
     };
 
@@ -177,6 +307,9 @@ export function App() {
     if (chrome.runtime?.onMessage) {
       chrome.runtime.onMessage.addListener(handleRuntimeMessage);
     }
+    if (chrome.storage?.onChanged) {
+      chrome.storage.onChanged.addListener(handleStorageChanged);
+    }
 
     return () => {
       if (chrome.tabs?.onActivated) {
@@ -188,22 +321,26 @@ export function App() {
       if (chrome.runtime?.onMessage) {
         chrome.runtime.onMessage.removeListener(handleRuntimeMessage);
       }
+      if (chrome.storage?.onChanged) {
+        chrome.storage.onChanged.removeListener(handleStorageChanged);
+      }
     };
-  }, [refreshMeta, refreshTabStatus, refreshVault]);
+  }, [refreshMeta, refreshPdfQuota, refreshTabStatus]);
 
   const openSubView = (view: ActiveView) => {
     setSelected(null);
     setActiveView((prev) => (prev === view ? 'list' : view));
   };
 
-  const handleCapture = async () => {
+  const handleCapture = async (fullScroll: boolean = false) => {
     setIsCapturing(true);
     setErrorMessage(null);
     setStatusMessage(null);
+    setPotentiallyTruncated(false);
 
     try {
       const res = (await chrome.runtime.sendMessage({
-        type: 'CAPTURE_ACTIVE_TAB',
+        type: fullScroll ? 'CAPTURE_CONVERSATION_FULL_SCROLL' : 'CAPTURE_ACTIVE_TAB',
       } satisfies VaultMessage)) as CaptureActiveTabResponse | ErrorResponse;
 
       if (!res?.ok) {
@@ -214,6 +351,7 @@ export function App() {
       await Promise.all([refreshVault(), refreshMeta()]);
       setActiveView('list');
       setSelected(res.conversation);
+      setPotentiallyTruncated(Boolean(res.potentiallyTruncated));
       setStatusMessage(
         res.isNew
           ? `Captured "${res.conversation.title}" (${res.conversation.messages.length} turns).`
@@ -223,6 +361,116 @@ export function App() {
       setErrorMessage(err instanceof Error ? err.message : 'Capture failed.');
     } finally {
       setIsCapturing(false);
+    }
+  };
+
+  const handleSeedSampleVault = async () => {
+    setErrorMessage(null);
+    setStatusMessage(null);
+    try {
+      const seeded = await seedSampleVault();
+      await Promise.all([refreshVault(), refreshMeta()]);
+      setStatusMessage(
+        `Loaded ${seeded.length} sample threads. Try KaTeX PDF, Secret Redactor, or Search!`,
+      );
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'Failed to load sample threads.');
+    }
+  };
+
+  const handleBulkObsidianZip = async () => {
+    if (!entitlements.canUseBulkExport) {
+      setBulkUpgradeFeature('Bulk Obsidian Vault ZIP Export (Pro)');
+      return;
+    }
+    setBulkUpgradeFeature(null);
+    setIsBulkBusy(true);
+    setErrorMessage(null);
+    try {
+      const { blob, filename, fileCount } = await buildBulkVaultZip(conversations, {
+        mode: 'obsidian',
+        folders,
+        includeFrontmatter: settings.defaultIncludeFrontmatter,
+        includeWatermark: !entitlements.canRemoveWatermark,
+        redactSecrets: bulkRedactSecrets,
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setStatusMessage(`Exported ${fileCount} files into ${filename}.`);
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'Bulk ZIP export failed.');
+    } finally {
+      setIsBulkBusy(false);
+    }
+  };
+
+  const handleBulkDirectFolderSync = async (forceRepick = false) => {
+    if (!entitlements.canUseDirectFolderSync) {
+      setBulkUpgradeFeature('Direct Local Obsidian Folder Sync (Pro)');
+      return;
+    }
+    setBulkUpgradeFeature(null);
+    setIsBulkBusy(true);
+    setErrorMessage(null);
+    try {
+      if (!isFileSystemAccessSupported()) {
+        await handleBulkObsidianZip();
+        setStatusMessage('Folder Picker unavailable — downloaded Obsidian Vault .zip fallback.');
+        return;
+      }
+      const dirHandle = await getOrPickSyncDirectory({ forceRepick });
+      setLinkedSyncDirName(dirHandle.name);
+      const res = await syncVaultToDirectory(dirHandle, conversations, {
+        mode: 'obsidian',
+        folders,
+        includeFrontmatter: settings.defaultIncludeFrontmatter,
+        includeWatermark: !entitlements.canRemoveWatermark,
+        redactSecrets: bulkRedactSecrets,
+      });
+      setStatusMessage(`Synced ${res.count} files directly to "${dirHandle.name}".`);
+    } catch (err) {
+      if (!(err instanceof Error && err.name === 'AbortError')) {
+        setErrorMessage(err instanceof Error ? err.message : 'Local folder sync failed.');
+      }
+    } finally {
+      setIsBulkBusy(false);
+    }
+  };
+
+  const handleBulkMcpSnapshot = (scope: 'all' | 'filtered' = 'all') => {
+    setBulkUpgradeFeature(null);
+    setErrorMessage(null);
+    try {
+      const fullList = allConversations.length > 0 ? allConversations : conversations;
+      const sourceList = scope === 'filtered' ? conversations : fullList;
+      const maxConvs = entitlements.maxMcpSnapshotConversations;
+      const snapshotJson = exportVaultMcpSnapshot(sourceList, {
+        redactSecrets: bulkRedactSecrets,
+        maxConversations: Number.isFinite(maxConvs) ? maxConvs : undefined,
+      });
+      triggerFileDownload(
+        snapshotJson,
+        'vaultai-mcp-export.json',
+        'application/json;charset=utf-8',
+      );
+      const exportedCount = Number.isFinite(maxConvs)
+        ? Math.min(sourceList.length, maxConvs)
+        : sourceList.length;
+      const capHint =
+        Number.isFinite(maxConvs) && sourceList.length > maxConvs
+          ? ` (Free cap: ${maxConvs}/${sourceList.length} — upgrade to Pro for Full-Vault MCP Sync)`
+          : '';
+      setStatusMessage(
+        `Exported ${exportedCount} thread${exportedCount === 1 ? '' : 's'} to vaultai-mcp-export.json${capHint}.`,
+      );
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'MCP snapshot export failed.');
     }
   };
 
@@ -260,9 +508,16 @@ export function App() {
   };
 
   const handleDeleteFolder = async (folderId: string) => {
-    await deleteFolder(folderId);
-    if (folderFilter === folderId) setFolderFilter('ALL');
-    await Promise.all([refreshMeta(), refreshVault()]);
+    setErrorMessage(null);
+    try {
+      await deleteFolder(folderId);
+      if (folderFilter === folderId) setFolderFilter('ALL');
+      await Promise.all([refreshMeta(), refreshVault()]);
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Could not delete folder.',
+      );
+    }
   };
 
   const handleToggleAutoIndex = async () => {
@@ -292,7 +547,7 @@ export function App() {
   const handleDelete = async (id: string) => {
     try {
       await deleteConversation(id);
-      await vaultSearch.removeDocument(id);
+      await vaultSearch.removeDocument(id, { immediate: true });
       if (selected?.id === id) setSelected(null);
       await Promise.all([refreshVault(), refreshMeta()]);
     } catch (err) {
@@ -345,14 +600,16 @@ export function App() {
             >
               <GitCompare className="h-3.5 w-3.5" />
             </button>
-            <button
-              type="button"
-              onClick={() => void handleManualPick()}
-              className="rounded-md border border-slate-800 p-1.5 text-slate-400 hover:bg-slate-900 hover:text-slate-100"
-              title="Manual container fallback picker"
-            >
-              <Crosshair className="h-3.5 w-3.5" />
-            </button>
+            {tabStatus?.supported && (
+              <button
+                type="button"
+                onClick={() => void handleManualPick()}
+                className="rounded-md border border-slate-800 p-1.5 text-slate-400 hover:bg-slate-900 hover:text-slate-100"
+                title="Manual container fallback picker"
+              >
+                <Crosshair className="h-3.5 w-3.5" />
+              </button>
+            )}
             <button
               type="button"
               onClick={() => void refreshTabStatus()}
@@ -361,6 +618,19 @@ export function App() {
             >
               <RefreshCw className="h-3.5 w-3.5" />
             </button>
+            {!entitlements.isPro && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelected(null);
+                  setActiveView('settings');
+                }}
+                className="inline-flex items-center gap-1 rounded-full border border-blue-500/40 bg-blue-500/15 px-2 py-0.5 text-[10px] font-semibold text-blue-300 hover:bg-blue-500/25"
+                title="Upgrade to VaultAI Pro"
+              >
+                <Sparkles className="h-2.5 w-2.5" /> Pro
+              </button>
+            )}
             <button
               type="button"
               onClick={() => openSubView('settings')}
@@ -371,23 +641,23 @@ export function App() {
               }`}
               title="Settings, Import & License"
             >
-              {entitlements.isPro ? (
-                <Settings className="h-3.5 w-3.5" />
-              ) : (
-                <Sparkles className="h-3.5 w-3.5 text-blue-400" />
-              )}
+              <Settings className="h-3.5 w-3.5" />
             </button>
           </div>
         </div>
 
         <button
           type="button"
-          disabled={isCapturing}
+          disabled={isCapturing || !tabStatus?.supported}
           onClick={() => void handleCapture()}
-          className="flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 px-3 py-2 text-xs font-medium text-white transition hover:bg-blue-500 disabled:opacity-50"
+          className="flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 px-3 py-2 text-xs font-medium text-white transition hover:bg-blue-500 disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <Download className="h-3.5 w-3.5" />
-          {isCapturing ? 'Capturing…' : 'Capture Current Chat'}
+          {isCapturing
+            ? 'Capturing…'
+            : tabStatus?.supported
+              ? 'Capture Current Chat'
+              : 'Open an AI Chat Tab to Capture'}
         </button>
 
         <div className="flex items-center justify-between text-[11px] text-slate-400">
@@ -397,7 +667,7 @@ export function App() {
                 {tabStatus.platform?.toUpperCase()} ready
               </span>
             ) : (
-              'ChatGPT, Claude, Gemini, DeepSeek, Perplexity, Grok'
+              'ChatGPT, Claude, Gemini, DeepSeek, Perplexity, Grok, NotebookLM'
             )}
           </span>
           <label className="inline-flex items-center gap-1.5 cursor-pointer text-slate-300">
@@ -485,6 +755,19 @@ export function App() {
 
               <button
                 type="button"
+                onClick={() => setStarredOnly((v) => !v)}
+                className={`inline-flex items-center gap-1 rounded border px-2 py-1 text-[11px] ${
+                  starredOnly
+                    ? 'border-amber-500/50 bg-amber-500/15 text-amber-300'
+                    : 'border-slate-800 bg-slate-900 text-slate-400'
+                }`}
+                title="Filter threads with starred Golden Answers"
+              >
+                <Star className="h-3 w-3" /> Starred
+              </button>
+
+              <button
+                type="button"
                 onClick={() => setShowFolderForm((v) => !v)}
                 className="ml-auto inline-flex items-center gap-1 rounded border border-slate-800 px-1.5 py-1 text-[11px] text-slate-300 hover:bg-slate-900"
                 title="Create folder"
@@ -542,21 +825,197 @@ export function App() {
         )}
 
         {statusMessage && (
-          <div className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-xs text-emerald-300">
-            {statusMessage}
+          <div className="space-y-1.5 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-xs text-emerald-300">
+            <div>{statusMessage}</div>
+            {potentiallyTruncated && (
+              <div className="flex items-center justify-between gap-2 border-t border-emerald-500/20 pt-1.5 text-[11px] text-amber-200">
+                <span>Long thread may have earlier turns scrolled off-screen.</span>
+                <button
+                  type="button"
+                  disabled={isCapturing}
+                  onClick={() => void handleCapture(true)}
+                  className="shrink-0 rounded bg-amber-500/20 px-2 py-0.5 font-medium text-amber-200 hover:bg-amber-500/30 disabled:opacity-50"
+                >
+                  Scroll &amp; Capture Full History
+                </button>
+              </div>
+            )}
           </div>
         )}
         {errorMessage && (
           <div className="flex items-center justify-between gap-2 rounded-md border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-xs text-rose-300">
             <span className="flex-1">{errorMessage}</span>
-            <button
-              type="button"
-              onClick={() => void handleManualPick()}
-              className="inline-flex items-center gap-1 rounded border border-rose-500/40 bg-rose-500/20 px-2 py-0.5 text-[11px] font-medium text-rose-200 hover:bg-rose-500/30"
-              title="Launch Manual Container Picker"
-            >
-              <Crosshair className="h-3 w-3" /> Pick ⌖
-            </button>
+            {tabStatus?.supported && (
+              <button
+                type="button"
+                onClick={() => void handleManualPick()}
+                className="inline-flex items-center gap-1 rounded border border-rose-500/40 bg-rose-500/20 px-2 py-0.5 text-[11px] font-medium text-rose-200 hover:bg-rose-500/30"
+                title="Launch Manual Container Picker"
+              >
+                <Crosshair className="h-3 w-3" /> Pick ⌖
+              </button>
+            )}
+          </div>
+        )}
+        {!selected && activeView === 'list' && conversations.length > 0 && (
+          <div className="space-y-2 pt-1 border-t border-slate-800/80">
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowBulkExport((v) => !v);
+                  setBulkUpgradeFeature(null);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-md border border-slate-800 bg-slate-900 px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:border-slate-700 hover:bg-slate-800"
+              >
+                <Archive className="h-3 w-3 text-blue-400" />
+                Bulk Export ({conversations.length})
+              </button>
+              <span className="text-[10px] text-slate-500">
+                Obsidian ZIP · Local Folder · MCP JSON
+              </span>
+            </div>
+
+            {showBulkExport && (
+              <div className="space-y-2 rounded-lg border border-slate-800 bg-slate-900/80 p-2.5">
+                <label className="flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={bulkRedactSecrets}
+                    onChange={(e) => setBulkRedactSecrets(e.target.checked)}
+                    className="rounded border-slate-700 bg-slate-950 text-emerald-500"
+                  />
+                  Redact secrets &amp; PII in bulk exports
+                </label>
+                <div className="grid grid-cols-1 gap-1.5">
+                  <button
+                    type="button"
+                    disabled={isBulkBusy}
+                    onClick={() => void handleBulkObsidianZip()}
+                    className="flex items-center justify-between rounded-md border border-blue-500/30 bg-blue-500/15 px-2.5 py-1.5 text-[11px] font-medium text-blue-200 hover:bg-blue-500/25 disabled:opacity-40"
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      {entitlements.canUseBulkExport ? (
+                        <Archive className="h-3.5 w-3.5" />
+                      ) : (
+                        <Lock className="h-3.5 w-3.5" />
+                      )}
+                      Obsidian Vault .zip ({conversations.length} chats)
+                    </span>
+                    {!entitlements.canUseBulkExport && (
+                      <span className="text-[10px] text-blue-300">Pro</span>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isBulkBusy}
+                    onClick={() => void handleBulkDirectFolderSync(false)}
+                    className="flex items-center justify-between rounded-md border border-purple-500/30 bg-purple-500/15 px-2.5 py-1.5 text-[11px] font-medium text-purple-200 hover:bg-purple-500/25 disabled:opacity-40"
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      {entitlements.canUseDirectFolderSync ? (
+                        <FolderSync className="h-3.5 w-3.5" />
+                      ) : (
+                        <Lock className="h-3.5 w-3.5" />
+                      )}
+                      {linkedSyncDirName
+                        ? `Sync to "${linkedSyncDirName}" (1-click)`
+                        : 'Sync to Local Obsidian Folder'}
+                    </span>
+                    {!entitlements.canUseDirectFolderSync && (
+                      <span className="text-[10px] text-purple-300">Pro</span>
+                    )}
+                  </button>
+                  {linkedSyncDirName && entitlements.canUseDirectFolderSync && (
+                    <div className="flex items-center justify-end gap-2 px-1 text-[10px] text-slate-400">
+                      <button
+                        type="button"
+                        onClick={() => void handleBulkDirectFolderSync(true)}
+                        className="text-purple-300 hover:underline"
+                      >
+                        Change folder
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void clearPersistedSyncDirectory().then(() => setLinkedSyncDirName(null));
+                        }}
+                        className="text-slate-400 hover:underline"
+                      >
+                        Unlink
+                      </button>
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => handleBulkMcpSnapshot('all')}
+                    className="flex items-center justify-between rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-[11px] font-medium text-amber-200 hover:bg-amber-500/20"
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      <FileJson className="h-3.5 w-3.5" />
+                      Export All Vault MCP .json ({allConversations.length || conversations.length})
+                    </span>
+                    <span className="text-[10px] text-amber-300">
+                      {entitlements.isPro ? 'Full' : 'Free: max 3'}
+                    </span>
+                  </button>
+                  {allConversations.length > conversations.length && (
+                    <button
+                      type="button"
+                      onClick={() => handleBulkMcpSnapshot('filtered')}
+                      className="flex items-center justify-between rounded-md border border-slate-700 bg-slate-900 px-2.5 py-1 text-[10px] text-slate-300 hover:bg-slate-800"
+                    >
+                      <span>Export Filtered MCP .json ({conversations.length})</span>
+                      <span className="text-slate-400">Subset</span>
+                    </button>
+                  )}
+                </div>
+
+                {bulkUpgradeFeature && (
+                  <div className="rounded-md border border-blue-500/40 bg-blue-950/30 p-2 space-y-1.5 text-[11px]">
+                    <div className="font-semibold text-blue-200">
+                      {bulkUpgradeFeature}
+                    </div>
+                    <p className="text-[10px] text-slate-300">
+                      Launch-Week Early Bird ($39 Lifetime, limited-time), $19/yr Annual, or $9/mo Monthly unlocks batch Obsidian ZIP, persisted Folder Sync, Word .docx, and Full-Vault MCP Sync.
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      <a
+                        href={DODO_CONFIG.checkoutLifetime}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 rounded bg-blue-600 px-2 py-1 text-[10px] font-medium text-white hover:bg-blue-500"
+                      >
+                        Lifetime ($39) <ExternalLink className="h-2.5 w-2.5" />
+                      </a>
+                      <a
+                        href={DODO_CONFIG.checkoutAnnual}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[10px] text-slate-200 hover:bg-slate-700"
+                      >
+                        $19/yr
+                      </a>
+                      <a
+                        href={DODO_CONFIG.checkoutMonthly}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[10px] text-slate-200 hover:bg-slate-700"
+                      >
+                        $9/mo
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => setActiveView('settings')}
+                        className="rounded border border-blue-500/40 px-2 py-1 text-[10px] text-blue-200 hover:bg-blue-500/20"
+                      >
+                        Paste Key
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )}
       </header>
@@ -566,15 +1025,23 @@ export function App() {
           <SettingsModal
             license={license}
             entitlements={entitlements}
+            settings={settings}
+            onSettingsChanged={setSettings}
             onLicenseChanged={setLicense}
             onVaultImported={() => void Promise.all([refreshVault(), refreshMeta()])}
             onClose={() => setActiveView('list')}
           />
         ) : activeView === 'prompts' ? (
-          <PromptsPanel onClose={() => setActiveView('list')} />
+          <PromptsPanel
+            entitlements={entitlements}
+            onOpenUpgrade={() => setActiveView('settings')}
+            onClose={() => setActiveView('list')}
+          />
         ) : activeView === 'compare' ? (
           <ComparePanel
-            conversations={conversations}
+            conversations={allConversations.length > 0 ? allConversations : conversations}
+            entitlements={entitlements}
+            onOpenUpgrade={() => setActiveView('settings')}
             onClose={() => setActiveView('list')}
           />
         ) : selected ? (
@@ -582,11 +1049,14 @@ export function App() {
             conversation={selected}
             folders={folders}
             entitlements={entitlements}
+            dailyPdfRemaining={dailyPdfRemaining}
             defaultFrontmatter={settings.defaultIncludeFrontmatter}
             onUpdated={(updated) => {
               setSelected(updated);
               void Promise.all([refreshVault(), refreshMeta()]);
             }}
+            onQuotaUpdated={() => void refreshPdfQuota()}
+            onDelete={handleDelete}
             onOpenUpgrade={() => {
               setSelected(null);
               setActiveView('settings');
@@ -594,16 +1064,71 @@ export function App() {
             onBack={() => setSelected(null)}
           />
         ) : conversations.length === 0 ? (
-          <div className="mt-12 text-center text-xs text-slate-400">
-            <p className="font-medium text-slate-300">
-              {query || platformFilter || folderFilter !== 'ALL' || tagFilter || hasCodeOnly
-                ? 'No matching conversations.'
-                : 'Your local vault is empty.'}
-            </p>
-            <p className="mt-1">
-              Capture an active AI chat or import your ChatGPT/Claude archive in Settings.
-            </p>
-          </div>
+          query || platformFilter || folderFilter !== 'ALL' || tagFilter || hasCodeOnly || starredOnly || allConversations.length > 0 ? (
+            <div className="mt-10 text-center text-xs text-slate-400 space-y-2">
+              <p className="font-medium text-slate-300">No matching conversations.</p>
+              <button
+                type="button"
+                onClick={() => {
+                  setQuery('');
+                  setPlatformFilter('');
+                  setFolderFilter('ALL');
+                  setTagFilter('');
+                  setHasCodeOnly(false);
+                  setStarredOnly(false);
+                }}
+                className="rounded-md border border-slate-700 bg-slate-900 px-3 py-1 text-[11px] text-blue-300 hover:bg-slate-800"
+              >
+                Reset filters
+              </button>
+            </div>
+          ) : (
+            <div className="mt-4 space-y-3 rounded-xl border border-slate-800 bg-slate-900/60 p-3.5 text-xs">
+              <div className="text-center space-y-1">
+                <p className="font-semibold text-slate-100">Welcome to your local AI Vault</p>
+                <p className="text-[11px] text-slate-400">
+                  100% private in IndexedDB. Capture live chats, import your archive, or test sample threads in 5 seconds.
+                </p>
+              </div>
+              <div className="grid grid-cols-1 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setActiveView('settings')}
+                  className="flex items-center justify-center gap-1.5 rounded-lg bg-blue-600 px-3 py-2 text-xs font-medium text-white hover:bg-blue-500"
+                >
+                  <Upload className="h-3.5 w-3.5" />
+                  Import ChatGPT / Claude Archive
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleSeedSampleVault()}
+                  className="flex items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-medium text-slate-100 hover:bg-slate-700"
+                >
+                  <Sparkles className="h-3.5 w-3.5 text-amber-400" />
+                  Load 2 Sample Threads (Test PDF &amp; Redactor)
+                </button>
+              </div>
+              <div className="pt-1 border-t border-slate-800">
+                <p className="mb-1.5 text-[10px] font-medium uppercase tracking-wider text-slate-400">
+                  Quick-Open AI Platform
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {QUICK_OPEN_PLATFORMS.map((p) => (
+                    <a
+                      key={p.label}
+                      href={p.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 rounded-full border border-slate-700 bg-slate-950 px-2 py-0.5 text-[10px] text-slate-200 hover:border-blue-500/50 hover:text-white"
+                    >
+                      {p.label}
+                      <ExternalLink className="h-2.5 w-2.5 text-slate-500" />
+                    </a>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )
         ) : (
           <ul className="space-y-2">
             {conversations.map((conv) => (

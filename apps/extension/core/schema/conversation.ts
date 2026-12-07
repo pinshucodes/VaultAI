@@ -36,7 +36,17 @@ export const ConversationSchema = z.object({
   id: z.string().min(1),
   platform: PlatformIdSchema,
   externalId: z.string().min(1),
-  url: z.string().url(),
+  url: z
+    .string()
+    .url()
+    .refine((val) => {
+      try {
+        const protocol = new URL(val).protocol;
+        return protocol === 'https:' || protocol === 'http:';
+      } catch {
+        return false;
+      }
+    }, 'Conversation URL must use http or https protocol'),
   title: z.string().min(1).default('Untitled Conversation'),
   model: z.string().nullable().default(null),
   folderId: z.string().nullable().default(null),

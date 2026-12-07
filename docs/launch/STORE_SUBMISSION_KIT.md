@@ -2,15 +2,15 @@
 
 ## 1. Store Listing Copy
 
-- **Title (74 chars):** `VaultAI — AI Chat Exporter & Organiser (ChatGPT, Claude, Gemini, DeepSeek)`
-- **Short Summary (131 chars):** `Local-first Side Panel vault to capture, search offline, organise, and export ChatGPT, Claude, Gemini & DeepSeek chats. Zero login.`
+- **Title (44 chars):** `VaultAI — Multi-LLM Chat Exporter & Organiser`
+- **Short Summary (131 chars):** `Local-first Side Panel workspace to capture, search, and export ChatGPT, Claude, Gemini, DeepSeek, Perplexity, Grok & NotebookLM.`
 - **Category:** Productivity / Developer Tools
 
 ### Full Description
-Stop losing your best debugging threads, prompts, and research across four different AI tabs. **VaultAI** is a 100% local-first Chrome & Edge Side Panel workspace that captures, searches, organises, and exports conversations across **ChatGPT**, **Claude**, **Google Gemini**, and **DeepSeek**—with **zero mandatory login** and **narrow host permissions**.
+Stop losing your best debugging threads, prompts, and research across AI tabs. **VaultAI** is a 100% local-first Chrome & Edge Side Panel workspace that captures, searches, organises, and exports conversations across **ChatGPT**, **Claude**, **Google Gemini**, **DeepSeek**, **Perplexity**, **Grok**, and **NotebookLM**—with **zero mandatory login** and **narrow host permissions**.
 
 **Key Features:**
-- **1-Click Multi-LLM Capture:** Snapshot any active thread from ChatGPT, Claude, Gemini, or DeepSeek (including DeepSeek-R1 reasoning blocks).
+- **1-Click Multi-LLM Capture:** Snapshot any active thread from ChatGPT, Claude, Gemini, DeepSeek (including DeepSeek-R1 reasoning blocks), Perplexity, Grok, or NotebookLM.
 - **Obsidian-Ready Markdown:** Clean GFM tables, properly fenced code blocks with language tags, preserved LaTeX math, and toggleable YAML frontmatter.
 - **Selective Message Picker:** Uncheck failed prompts or chitchat and export only the high-signal turns.
 - **Styled Print-to-PDF Engine:** Render crisp KaTeX math equations, Table of Contents, and 3 themes (Minimal, Academic, Dark Dev) client-side.
@@ -24,7 +24,7 @@ Stop losing your best debugging threads, prompts, and research across four diffe
 - **`storage`:** Stores user preferences (auto-index toggle, frontmatter defaults), cached passive selector config, and optional Pro license validation state locally.
 - **`activeTab`:** Identifies the active AI tab URL when the user clicks "Capture Current Chat".
 - **`alarms`:** Triggers a 24-hour background refresh of passive CSS selector strings (`selector-map.json`, zero executable code) and Pro license grace validation.
-- **Explicit `host_permissions` (`chatgpt.com`, `claude.ai`, `gemini.google.com`, `chat.deepseek.com`):** Strictly scoped to extract conversation DOM turns only on supported AI platforms. VaultAI never requests `<all_urls>`.
+- **Explicit `host_permissions` (`chatgpt.com`, `claude.ai`, `gemini.google.com`, `chat.deepseek.com`, `www.perplexity.ai`, `perplexity.ai`, `grok.com`, `notebooklm.google.com`):** Strictly scoped to extract conversation DOM turns and render the optional Quick-Save / Slash Palette helpers solely on these 7 supported AI platforms. VaultAI never requests `<all_urls>`.
 - **Data Usage Disclosure:** VaultAI collects zero conversation content. All chats stay in the user's local browser IndexedDB.
 
 ## 3. Promotional Screenshot Storyboard (1280×800)

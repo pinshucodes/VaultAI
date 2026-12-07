@@ -2,15 +2,19 @@ import type { CapturedConversationInput, CodeBlock, Message } from '../schema/co
 import {
   deduplicateTurnContainers,
   elementToMarkdown,
+  extractCanonicalExternalId,
   extractCodeBlocks,
   extractStructuralFallback,
+  filterNonChromeTurns,
   queryFirst,
+  resolveTitle,
+  safeMatches,
+  safeQuerySelectorAll,
 } from './dom-utils';
 import { resolveSelectors } from './selectors';
 import type { ConversationMetadata, PlatformAdapter, PlatformSelectors } from './types';
 
 const DEEPSEEK_URL_PATTERN = /^https:\/\/chat\.deepseek\.com(?:\/|$)/i;
-const DEEPSEEK_ID_PATTERN = /\/(?:(?:a\/)?chat(?:\/s)?|share)\/([a-zA-Z0-9_-]+)/;
 
 export class DeepSeekAdapter implements PlatformAdapter {
   readonly platform = 'deepseek' as const;
@@ -19,23 +23,30 @@ export class DeepSeekAdapter implements PlatformAdapter {
     return DEEPSEEK_URL_PATTERN.test(url);
   }
 
-  detectConversation(doc: Document, url: string): boolean {
+  detectConversation(
+    doc: Document,
+    url: string,
+    overrides?: Partial<PlatformSelectors>,
+  ): boolean {
     if (!this.matchesUrl(url)) return false;
-    const selectors = resolveSelectors('deepseek');
-    const combined = [...selectors.userTurn, ...selectors.assistantTurn].join(', ');
-    return doc.querySelectorAll(combined).length > 0;
+    const selectors = resolveSelectors('deepseek', overrides);
+    return safeQuerySelectorAll(doc, [...selectors.userTurn, ...selectors.assistantTurn]).length > 0;
   }
 
-  getMetadata(doc: Document, url: string): ConversationMetadata {
-    const selectors = resolveSelectors('deepseek');
-    const cleanUrl = url.replace(/[?#].*$/, '').replace(/\/+$/, '');
-    const idMatch = url.match(DEEPSEEK_ID_PATTERN);
-    const externalId = idMatch?.[1] ?? `deepseek_${encodeURIComponent(cleanUrl)}`;
+  getMetadata(
+    doc: Document,
+    url: string,
+    overrides?: Partial<PlatformSelectors>,
+  ): ConversationMetadata {
+    const selectors = resolveSelectors('deepseek', overrides);
+    const externalId = extractCanonicalExternalId(this.platform, url);
 
-    const rawTitle =
-      queryFirst(doc, selectors.title)?.textContent?.trim() ??
-      doc.title.replace(/\s*[-|]\s*DeepSeek$/i, '').trim() ??
-      'Untitled DeepSeek Thread';
+    const rawTitle = resolveTitle(
+      doc,
+      selectors.title,
+      /\s*[-|]\s*DeepSeek$/i,
+      'Untitled DeepSeek Thread',
+    );
 
     const modelText =
       queryFirst(doc, selectors.modelBadge)?.textContent?.trim() ?? null;
@@ -43,7 +54,7 @@ export class DeepSeekAdapter implements PlatformAdapter {
     return {
       externalId,
       url,
-      title: rawTitle || 'Untitled DeepSeek Thread',
+      title: rawTitle,
       model: modelText || null,
     };
   }
@@ -53,13 +64,14 @@ export class DeepSeekAdapter implements PlatformAdapter {
     overrides?: Partial<PlatformSelectors>,
   ): Message[] {
     const selectors = resolveSelectors('deepseek', overrides);
-    const userSelector = selectors.userTurn.join(', ');
-    const assistantSelector = selectors.assistantTurn.join(', ');
-    const combined = `${userSelector}, ${assistantSelector}`;
 
-    let turnNodes = Array.from(doc.querySelectorAll(combined));
+    let turnNodes = filterNonChromeTurns(
+      safeQuerySelectorAll(doc, [...selectors.userTurn, ...selectors.assistantTurn]),
+    );
     if (turnNodes.length === 0) {
-      turnNodes = Array.from(doc.querySelectorAll(selectors.turnContainer.join(', ')));
+      turnNodes = filterNonChromeTurns(
+        safeQuerySelectorAll(doc, selectors.turnContainer),
+      );
     }
     turnNodes = deduplicateTurnContainers(turnNodes);
     const now = new Date().toISOString();
@@ -67,11 +79,11 @@ export class DeepSeekAdapter implements PlatformAdapter {
 
     turnNodes.forEach((node) => {
       const isExplicitUser =
-        node.matches(userSelector) ||
+        safeMatches(node, selectors.userTurn) ||
         node.getAttribute('data-role') === 'user' ||
         node.getAttribute('data-message-role') === 'user';
       const isExplicitAssistant =
-        node.matches(assistantSelector) ||
+        safeMatches(node, selectors.assistantTurn) ||
         node.getAttribute('data-role') === 'assistant' ||
         node.getAttribute('data-message-role') === 'assistant';
       const role = isExplicitUser
@@ -92,7 +104,10 @@ export class DeepSeekAdapter implements PlatformAdapter {
       } else {
         const thinkSelector =
           '.ds-think-content, div[class*="reasoning"], [data-testid="thinking-block"], [data-testid="reasoning-block"], .reasoning-block';
-        const thinkNodes = Array.from(node.querySelectorAll(thinkSelector));
+        const rawThinkNodes = Array.from(node.querySelectorAll(thinkSelector));
+        const thinkNodes = rawThinkNodes.filter(
+          (tNode) => !rawThinkNodes.some((other) => other !== tNode && other.contains(tNode)),
+        );
 
         // Clone node so we can safely remove reasoning block before reading body markdown,
         // without mutating the live DOM tree
@@ -151,7 +166,7 @@ export class DeepSeekAdapter implements PlatformAdapter {
     url: string,
     overrides?: Partial<PlatformSelectors>,
   ): CapturedConversationInput {
-    const metadata = this.getMetadata(doc, url);
+    const metadata = this.getMetadata(doc, url, overrides);
     const messages = this.extractMessages(doc, overrides);
 
     return {

@@ -4,13 +4,17 @@ import {
   Database,
   Download,
   ExternalLink,
+  FolderSync,
   KeyRound,
   Lock,
   ShieldCheck,
+  Sliders,
   Sparkles,
+  Terminal,
   Upload,
 } from 'lucide-react';
 import {
+  clearByokConfig,
   getByokConfig,
   saveByokConfig,
   type ByokProvider,
@@ -19,9 +23,19 @@ import {
   decryptVaultBackup,
   encryptVaultBackup,
 } from '@/core/crypto/encrypted-backup';
+import { exportVaultMcpSnapshot } from '@/core/exporters/bulk-export';
 import { triggerFileDownload } from '@/core/exporters/formats';
+import {
+  MCP_DIR_HANDLE_KEY,
+  clearPersistedSyncDirectory,
+  getOrPickSyncDirectory,
+  getPersistedSyncDirectory,
+  isFileSystemAccessSupported,
+  syncVaultToDirectory,
+} from '@/core/exporters/obsidian-fs';
 import { importOfficialExport } from '@/core/importers/official-export';
 import {
+  clearNotionConfig,
   getNotionConfig,
   saveNotionConfig,
 } from '@/core/integrations/notion';
@@ -29,15 +43,24 @@ import {
   DODO_CONFIG,
   activateLicenseKey,
   deactivateLicenseKey,
+  isDodoTestMode,
 } from '@/core/licensing/dodo';
 import type { VaultEntitlements } from '@/core/licensing/entitlements';
 import type { LicenseState } from '@/core/schema/conversation';
 import { vaultSearch } from '@/core/search/indexer';
-import { db } from '@/core/storage/db';
+import { db, listConversations } from '@/core/storage/db';
+import {
+  DEFAULT_SETTINGS,
+  getSettings,
+  updateSettings,
+  type VaultSettings,
+} from '@/core/storage/settings';
 
 interface SettingsModalProps {
   license: LicenseState;
   entitlements: VaultEntitlements;
+  settings?: VaultSettings;
+  onSettingsChanged?: (next: VaultSettings) => void;
   onLicenseChanged: (next: LicenseState) => void;
   onVaultImported: () => void;
   onClose: () => void;
@@ -46,6 +69,8 @@ interface SettingsModalProps {
 export function SettingsModal({
   license,
   entitlements,
+  settings: controlledSettings,
+  onSettingsChanged,
   onLicenseChanged,
   onVaultImported,
   onClose,
@@ -56,9 +81,33 @@ export function SettingsModal({
   const [byokProvider, setByokProvider] = useState<ByokProvider>('gemini');
   const [byokKey, setByokKey] = useState('');
   const [backupPassphrase, setBackupPassphrase] = useState('');
+  const [mcpRedactSecrets, setMcpRedactSecrets] = useState(true);
+  const [linkedMcpDirName, setLinkedMcpDirName] = useState<string | null>(null);
+  const [localSettings, setLocalSettings] = useState<VaultSettings>(
+    controlledSettings ?? DEFAULT_SETTINGS,
+  );
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const effectiveSettings = controlledSettings ?? localSettings;
+
+  useEffect(() => {
+    if (!controlledSettings) {
+      void getSettings().then(setLocalSettings);
+    }
+  }, [controlledSettings]);
+
+  const handleToggleSetting = async (key: keyof VaultSettings) => {
+    setError(null);
+    try {
+      const next = await updateSettings({ [key]: !effectiveSettings[key] });
+      setLocalSettings(next);
+      onSettingsChanged?.(next);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not update preference.');
+    }
+  };
 
   useEffect(() => {
     void getNotionConfig().then((cfg) => {
@@ -73,6 +122,14 @@ export function SettingsModal({
         setByokKey(cfg.apiKey);
       }
     });
+    if (isFileSystemAccessSupported()) {
+      void getPersistedSyncDirectory({
+        promptIfNeeded: false,
+        key: MCP_DIR_HANDLE_KEY,
+      }).then((h) => {
+        if (h) setLinkedMcpDirName(h.name);
+      });
+    }
   }, []);
 
   const handleActivate = async () => {
@@ -99,6 +156,8 @@ export function SettingsModal({
       onLicenseChanged(next);
       setKeyInput('');
       setMessage('Device deactivated. You can now activate another browser.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Deactivation failed.');
     } finally {
       setBusy(false);
     }
@@ -176,14 +235,107 @@ export function SettingsModal({
     }
   };
 
+  const handleExportMcpSnapshot = async () => {
+    setError(null);
+    setMessage(null);
+    try {
+      const conversations = await listConversations();
+      const maxConvs = entitlements.maxMcpSnapshotConversations;
+      const snapshotJson = exportVaultMcpSnapshot(conversations, {
+        redactSecrets: mcpRedactSecrets,
+        maxConversations: Number.isFinite(maxConvs) ? maxConvs : undefined,
+      });
+      triggerFileDownload(
+        snapshotJson,
+        'vaultai-mcp-export.json',
+        'application/json;charset=utf-8',
+      );
+      const exportedCount = Number.isFinite(maxConvs)
+        ? Math.min(conversations.length, maxConvs)
+        : conversations.length;
+      const cappedNote =
+        Number.isFinite(maxConvs) && conversations.length > maxConvs
+          ? ` (Free tier capped at ${maxConvs} of ${conversations.length} — upgrade to Pro for Full-Vault MCP Sync)`
+          : '';
+      setMessage(
+        `Exported ${exportedCount} conversation${exportedCount === 1 ? '' : 's'} to vaultai-mcp-export.json${mcpRedactSecrets ? ' (secrets redacted)' : ''}${cappedNote}.`,
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'MCP snapshot export failed.');
+    }
+  };
+
+  const handleSyncMcpToFolder = async (forceRepick = false) => {
+    setError(null);
+    setMessage(null);
+    if (!isFileSystemAccessSupported()) {
+      await handleExportMcpSnapshot();
+      return;
+    }
+    try {
+      const dirHandle = await getOrPickSyncDirectory({
+        forceRepick,
+        key: MCP_DIR_HANDLE_KEY,
+      });
+      setLinkedMcpDirName(dirHandle.name);
+      const conversations = await listConversations();
+      const maxConvs = entitlements.maxMcpSnapshotConversations;
+      await syncVaultToDirectory(dirHandle, conversations, {
+        mode: 'mcp-json',
+        redactSecrets: mcpRedactSecrets,
+        maxConversations: Number.isFinite(maxConvs) ? maxConvs : undefined,
+      });
+      const exportedCount = Number.isFinite(maxConvs)
+        ? Math.min(conversations.length, maxConvs)
+        : conversations.length;
+      const cappedNote =
+        Number.isFinite(maxConvs) && conversations.length > maxConvs
+          ? ` (Free cap: ${maxConvs}/${conversations.length})`
+          : '';
+      setMessage(
+        `Synced ${exportedCount} conversation${exportedCount === 1 ? '' : 's'} directly to "${dirHandle.name}/vaultai-mcp-export.json"${cappedNote}.`,
+      );
+    } catch (err) {
+      if (!(err instanceof Error && err.name === 'AbortError')) {
+        setError(err instanceof Error ? err.message : 'MCP folder sync failed.');
+      }
+    }
+  };
+
   const handleSaveNotion = async () => {
-    await saveNotionConfig({ token: notionToken, databaseId: notionDbId });
-    setMessage('Saved Notion integration settings locally.');
+    setError(null);
+    setMessage(null);
+    try {
+      if (!notionToken.trim() && !notionDbId.trim()) {
+        await clearNotionConfig();
+        setMessage('Cleared local Notion configuration.');
+        return;
+      }
+      if (!notionToken.trim() || !notionDbId.trim()) {
+        setError('Enter both Notion Integration Token and Database ID (or clear both to remove).');
+        return;
+      }
+      await saveNotionConfig({ token: notionToken, databaseId: notionDbId });
+      setMessage('Saved Notion integration settings locally.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save Notion settings.');
+    }
   };
 
   const handleSaveByok = async () => {
-    await saveByokConfig({ provider: byokProvider, apiKey: byokKey });
-    setMessage(`Saved ${byokProvider.toUpperCase()} BYOK key locally.`);
+    setError(null);
+    setMessage(null);
+    try {
+      if (!byokKey.trim()) {
+        await clearByokConfig();
+        setMessage('Cleared local BYOK API key.');
+        return;
+      }
+      await saveByokConfig({ provider: byokProvider, apiKey: byokKey });
+      setMessage(`Saved ${byokProvider.toUpperCase()} BYOK key locally.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save BYOK key.');
+    }
   };
 
   return (
@@ -207,6 +359,17 @@ export function SettingsModal({
         </span>
       </div>
 
+      {message && (
+        <p className="flex items-center gap-1.5 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-[11px] text-emerald-300">
+          <CheckCircle2 className="h-3.5 w-3.5 shrink-0" /> {message}
+        </p>
+      )}
+      {error && (
+        <p className="rounded-md border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-[11px] text-rose-300">
+          {error}
+        </p>
+      )}
+
       {!entitlements.isPro && (
         <section className="rounded-lg border border-blue-500/30 bg-blue-950/20 p-3 space-y-2.5">
           <div className="flex items-center gap-1.5 text-xs font-semibold text-blue-200">
@@ -214,9 +377,17 @@ export function SettingsModal({
             Upgrade to VaultAI Pro
           </div>
           <p className="text-[11px] leading-relaxed text-slate-300">
-            Unlock Styled KaTeX PDFs, Code &amp; Artifact ZIP Extractor, Context Handoff,
-            Notion Push, Encrypted Backup, and unlimited folders &amp; tags.
+            Unlock Word (.docx) Export, Bulk Vault ZIP, Direct Obsidian Folder Sync, Full-Vault MCP Sync, Notion Direct Push,
+            Unlimited Styled KaTeX PDFs &amp; Themes, Code ZIP, CONTEXT.md, and Cross-Model Diff.
           </p>
+          <p className="text-[10px] text-blue-300/90">
+            Launch-Week Early Bird: $39 Lifetime is a limited-time launch offer before we retire Lifetime and raise Pro to $19/yr post-launch.
+          </p>
+          {isDodoTestMode() && (
+            <p className="rounded border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-[10px] text-amber-300">
+              Test Mode build: Checkout links use Dodo sandbox (`test.dodopayments.com`).
+            </p>
+          )}
           <div className="grid grid-cols-1 gap-1.5">
             <a
               href={DODO_CONFIG.checkoutLifetime}
@@ -249,15 +420,52 @@ export function SettingsModal({
         </section>
       )}
 
-      {/* Official ChatGPT / Claude Archive Importer */}
+      {/* Behavior & Capture Preferences */}
+      <section className="rounded-lg border border-slate-800 bg-slate-900/70 p-3 space-y-2">
+        <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
+          <Sliders className="h-3.5 w-3.5 text-blue-400" />
+          Capture &amp; Export Preferences
+        </div>
+        <div className="space-y-1.5 text-[11px] text-slate-300">
+          <label className="flex items-center justify-between gap-2 cursor-pointer">
+            <span>Floating &quot;Save to VaultAI&quot; button on AI pages</span>
+            <input
+              type="checkbox"
+              checked={effectiveSettings.showQuickSaveButton}
+              onChange={() => void handleToggleSetting('showQuickSaveButton')}
+              className="rounded border-slate-700 bg-slate-950 text-blue-500"
+            />
+          </label>
+          <label className="flex items-center justify-between gap-2 cursor-pointer">
+            <span>Slash prompt palette (/shortcut or /vault)</span>
+            <input
+              type="checkbox"
+              checked={effectiveSettings.slashCommandsEnabled}
+              onChange={() => void handleToggleSetting('slashCommandsEnabled')}
+              className="rounded border-slate-700 bg-slate-950 text-blue-500"
+            />
+          </label>
+          <label className="flex items-center justify-between gap-2 cursor-pointer">
+            <span>Include Obsidian YAML frontmatter by default</span>
+            <input
+              type="checkbox"
+              checked={effectiveSettings.defaultIncludeFrontmatter}
+              onChange={() => void handleToggleSetting('defaultIncludeFrontmatter')}
+              className="rounded border-slate-700 bg-slate-950 text-blue-500"
+            />
+          </label>
+        </div>
+      </section>
+
+      {/* Official ChatGPT / Claude / VaultAI Archive Importer */}
       <section className="rounded-lg border border-slate-800 bg-slate-900/70 p-3 space-y-2">
         <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
           <Upload className="h-3.5 w-3.5 text-emerald-400" />
-          Import ChatGPT / Claude Archive
+          Import ChatGPT / Claude / VaultAI JSON
         </div>
         <p className="text-[10px] text-slate-400">
-          Drop your official OpenAI or Anthropic data export <code>.zip</code> or{' '}
-          <code>conversations.json</code> to index locally offline.
+          Drop your official OpenAI or Anthropic data export <code>.zip</code>,{' '}
+          <code>conversations.json</code>, or VaultAI <code>.json</code> export.
         </p>
         <input
           type="file"
@@ -265,6 +473,7 @@ export function SettingsModal({
           disabled={busy}
           onChange={(e) => {
             const f = e.target.files?.[0];
+            e.target.value = '';
             if (f) void handleOfficialImport(f);
           }}
           className="block w-full text-[11px] text-slate-300 file:mr-2 file:rounded file:border-0 file:bg-slate-800 file:px-2.5 file:py-1 file:text-[11px] file:text-slate-100"
@@ -312,6 +521,80 @@ export function SettingsModal({
         )}
       </section>
 
+      {/* Local MCP Bridge Snapshot Export */}
+      <section className="rounded-lg border border-slate-800 bg-slate-900/70 p-3 space-y-2">
+        <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
+          <Terminal className="h-3.5 w-3.5 text-amber-400" />
+          MCP Bridge for Cursor &amp; Claude Code
+        </div>
+        <p className="text-[10px] leading-relaxed text-slate-400">
+          Export your vault into <code>~/vaultai-exports/vaultai-mcp-export.json</code> and run{' '}
+          <code>npx -y vaultai-mcp</code> over local stdio.
+        </p>
+        <label className="flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={mcpRedactSecrets}
+            onChange={(e) => setMcpRedactSecrets(e.target.checked)}
+            className="rounded border-slate-700 bg-slate-950 text-emerald-500"
+          />
+          Redact API keys &amp; PII before MCP export
+        </label>
+        <button
+          type="button"
+          onClick={() => void handleExportMcpSnapshot()}
+          className="flex w-full items-center justify-center gap-1.5 rounded-md border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 text-xs font-medium text-amber-200 hover:bg-amber-500/25"
+        >
+          <Download className="h-3.5 w-3.5" />
+          {entitlements.isPro
+            ? 'Export All Vault for MCP (vaultai-mcp-export.json)'
+            : 'Export MCP Snapshot (Free: up to 3 threads · Pro: Full Vault)'}
+        </button>
+        <button
+          type="button"
+          onClick={() => void handleSyncMcpToFolder(false)}
+          className="flex w-full items-center justify-center gap-1.5 rounded-md border border-slate-700 bg-slate-800 px-3 py-1.5 text-[11px] font-medium text-slate-100 hover:bg-slate-700"
+        >
+          <FolderSync className="h-3.5 w-3.5 text-amber-300" />
+          {linkedMcpDirName
+            ? `1-Click Sync MCP .json to "${linkedMcpDirName}"`
+            : 'Sync MCP .json Directly to Local Folder (~/vaultai-exports)'}
+        </button>
+        {linkedMcpDirName && (
+          <div className="flex items-center justify-end gap-2 text-[10px] text-slate-400">
+            <button
+              type="button"
+              onClick={() => void handleSyncMcpToFolder(true)}
+              className="text-amber-300 hover:underline"
+            >
+              Change MCP folder
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                void clearPersistedSyncDirectory(MCP_DIR_HANDLE_KEY).then(() =>
+                  setLinkedMcpDirName(null),
+                );
+              }}
+              className="text-slate-400 hover:underline"
+            >
+              Unlink
+            </button>
+          </div>
+        )}
+        <pre className="overflow-x-auto rounded border border-slate-800 bg-slate-950 p-2 font-mono text-[10px] text-slate-300">
+{`{
+  "mcpServers": {
+    "vaultai": {
+      "command": "npx",
+      "args": ["-y", "vaultai-mcp"],
+      "env": { "VAULTAI_EXPORT_DIR": "~/vaultai-exports" }
+    }
+  }
+}`}
+        </pre>
+      </section>
+
       {/* Zero-Knowledge Encrypted Backup & Restore */}
       <section className="rounded-lg border border-slate-800 bg-slate-900/70 p-3 space-y-2">
         <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
@@ -341,6 +624,7 @@ export function SettingsModal({
             disabled={busy}
             onChange={(e) => {
               const f = e.target.files?.[0];
+              e.target.value = '';
               if (f) void handleRestoreEncrypted(f);
             }}
             className="mt-1 block w-full text-[11px] text-slate-300 file:mr-2 file:rounded file:border-0 file:bg-slate-800 file:px-2 file:py-0.5 file:text-[10px] file:text-slate-100"
@@ -350,16 +634,23 @@ export function SettingsModal({
 
       {/* Notion & BYOK Local Config */}
       <section className="rounded-lg border border-slate-800 bg-slate-900/70 p-3 space-y-2">
-        <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
-          <Database className="h-3.5 w-3.5 text-slate-400" />
-          Notion &amp; BYOK AI Keys (Stored Locally Only)
+        <div className="flex items-center justify-between gap-2 text-xs font-semibold text-slate-200">
+          <span className="flex items-center gap-1.5">
+            <Database className="h-3.5 w-3.5 text-slate-400" />
+            Notion (Pro) &amp; BYOK AI Keys (Free)
+          </span>
+          {!entitlements.canPushToNotion && (
+            <span className="rounded border border-blue-500/40 bg-blue-500/15 px-1.5 py-0.5 text-[9px] font-semibold uppercase text-blue-300">
+              Notion: Pro
+            </span>
+          )}
         </div>
         <div className="space-y-1.5">
           <input
             type="password"
             value={notionToken}
             onChange={(e) => setNotionToken(e.target.value)}
-            placeholder="Notion Integration Token (secret_…)"
+            placeholder="Notion Integration Token (secret_… / ntn_…)"
             className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 text-[11px] text-slate-100"
           />
           <input
@@ -403,6 +694,9 @@ export function SettingsModal({
           >
             Save BYOK Key
           </button>
+          <p className="text-[10px] text-slate-400">
+            Enables 1-click &quot;AI Tag&quot; inside any captured conversation (calls your chosen API directly).
+          </p>
         </div>
       </section>
 

@@ -23,7 +23,7 @@ pnpm dev:web                  # Run Next.js site locally
 
 ## 3. Non-Negotiable Architecture & Security Invariants
 When modifying or extending VaultAI, preserve every invariant below:
-1. **Zero Broad Permissions:** Never add `<all_urls>`, `*://*/*`, or `https://*/*` to `apps/extension/wxt.config.ts`. New platforms belong in `optional_host_permissions`.
+1. **Zero Broad Permissions:** Never add `<all_urls>`, `*://*/*`, `http://*/*`, or `https://*/*` to `apps/extension/wxt.config.ts`. Only the 8 explicit AI platform origins (`chatgpt.com`, `claude.ai`, `gemini.google.com`, `chat.deepseek.com`, `www.perplexity.ai`, `perplexity.ai`, `grok.com`, `notebooklm.google.com`) belong in `host_permissions` so the Shadow-DOM `Quick-Save` pill, `/shortcut` Slash Palette, and `Alt+S` capture shortcut inject cleanly without runtime permission prompts; any future optional platforms belong in `optional_host_permissions`.
 2. **Zero Unsafe DOM Sinks:** Never introduce `.innerHTML =`, `eval()`, `new Function()`, `document.write()`, or remote `<script src="http...">`. `apps/extension/scripts/audit-mv3.mjs` fails CI if any appear.
 3. **Strict Sender & Origin Validation:** Every `chrome.runtime.onMessage` listener must reject `sender.id !== chrome.runtime.id`, and `UPSERT_CONVERSATION_DIRECT` in `apps/extension/entrypoints/background.ts` must verify `detectSupportedPlatform(sender.tab?.url) === message.payload.platform`.
 4. **Remote Selectors Must Always Be Wired & Zod-Validated:** All platform content scripts must register through `registerPlatformContentScript()` (`core/content/register-adapter.ts`), and `core/content/quick-save.ts` must always load `getEffectiveSelectorMap()` before `adapter.capture()`.
@@ -33,5 +33,5 @@ When modifying or extending VaultAI, preserve every invariant below:
 ## 4. Immediate Next Tasks for Antigravity (Local Execution)
 1. **Run the full verification gate:** Execute `pnpm install && pnpm release:check` and fix any environment-specific TypeScript or Vite bundling warnings.
 2. **Verify live DOM selectors in Chrome:** Run `pnpm dev:ext` and test live 1-click capture against real `chatgpt.com`, `claude.ai`, `gemini.google.com`, and `chat.deepseek.com` threads; update `apps/extension/core/adapters/selectors.ts` and `tests/fixtures/` if any live platform changed markup.
-3. **Optional UI wiring for Drive Sync:** `apps/extension/core/sync/drive-appdata.ts` is implemented and unit-tested (`v1-2-phase2.test.ts`); wire a "Sync to Google Drive" trigger into `SettingsModal.tsx` once Google Cloud OAuth client credentials are configured.
+3. **Local Folder Sync & Encrypted Backup (OAuth-Free):** VaultAI ships Direct Local Obsidian Folder Sync (`apps/extension/core/exporters/obsidian-fs.ts` via File System Access API) and AES-256-GCM Encrypted `.enc.json` Backup (`apps/extension/core/crypto/encrypted-backup.ts`) so v1.0 remains 100% OAuth-free with zero `identity` permission in `manifest.json`.
 4. **Deploy infrastructure:** Configure Dodo Payments live products, Cloudflare KV IDs in `apps/worker/wrangler.toml`, and Vercel production env vars for `apps/web`.

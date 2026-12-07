@@ -19,11 +19,11 @@ const STEPS = [
     step: '01',
     title: '1-Click Capture While You Chat',
     subtitle: 'Zero context switching',
-    badge: 'Works on All 4 Platforms',
+    badge: 'Works on All 7 Platforms',
     icon: MousePointerClick,
     accent: 'blue',
     description:
-      'While chatting on ChatGPT, Claude, Gemini, or DeepSeek, click the floating VaultAI button or press Alt+S. VaultAI extracts the complete message history, code blocks, and math formulas silently.',
+      'While chatting on ChatGPT, Claude, Gemini, DeepSeek, Perplexity, Grok, or NotebookLM, click the floating VaultAI button or open the Side Panel. VaultAI extracts the complete message history, code blocks, and math formulas silently.',
     codePreview: {
       type: 'dom-scanner',
       badge: 'DOM Parser Active',
@@ -71,7 +71,7 @@ const STEPS = [
       details: [
         'Exported: obsidian-vault/jwt-auth.md',
         'Exported: math-proof-vector.pdf',
-        'IDE Tool: npx vaultai-mcp active',
+        'IDE Tool: vaultai-mcp local stdio',
       ],
     },
   },
@@ -109,7 +109,7 @@ export default function WorkflowSection() {
               <div
                 key={item.step}
                 onClick={() => setActiveStep(idx)}
-                className={`group relative flex flex-col justify-between p-7 rounded-2xl border transition-all duration-300 cursor-pointer ${
+                className={`min-w-0 group relative flex flex-col justify-between p-7 rounded-2xl border transition-all duration-300 cursor-pointer ${
                   isSelected
                     ? 'bg-gradient-to-b from-[#0c152a] to-[#070d1d] border-blue-500/60 shadow-xl shadow-blue-500/10'
                     : 'bg-[#070c18] border-slate-800 hover:border-slate-700 hover:bg-[#0a1122]'
@@ -163,7 +163,7 @@ export default function WorkflowSection() {
                         <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
                         <span>{item.codePreview.badge}</span>
                       </span>
-                      <span className="text-blue-400">VaultAI v1.2</span>
+                      <span className="text-blue-400">VaultAI v1.0</span>
                     </div>
                     {item.codePreview.details.map((line, lIdx) => (
                       <div key={lIdx} className="flex items-center gap-1.5 text-slate-300">

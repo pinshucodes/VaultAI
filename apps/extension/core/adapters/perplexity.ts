@@ -2,14 +2,19 @@ import type { CapturedConversationInput, Message } from '../schema/conversation'
 import {
   deduplicateTurnContainers,
   elementToMarkdown,
+  extractCanonicalExternalId,
   extractCodeBlocks,
   extractStructuralFallback,
+  filterNonChromeTurns,
   queryFirst,
+  resolveTitle,
+  safeMatches,
+  safeQuerySelectorAll,
 } from './dom-utils';
+import { prependUniqueSelectors } from './selectors';
 import type { ConversationMetadata, PlatformAdapter, PlatformSelectors } from './types';
 
 const PERPLEXITY_URL_PATTERN = /^https:\/\/(www\.)?perplexity\.ai(?:\/|$)/i;
-const PERPLEXITY_ID_PATTERN = /\/(?:search|share)\/([a-zA-Z0-9._-]+)/;
 
 const DEFAULT_PERPLEXITY_SELECTORS: PlatformSelectors = {
   turnContainer: ['[data-testid="user-query"], [data-testid="answer-content"]'],
@@ -20,6 +25,17 @@ const DEFAULT_PERPLEXITY_SELECTORS: PlatformSelectors = {
   modelBadge: ['[data-testid="model-badge"]'],
 };
 
+export function mergePerplexitySelectors(overrides?: Partial<PlatformSelectors>): PlatformSelectors {
+  return {
+    turnContainer: prependUniqueSelectors(overrides?.turnContainer, DEFAULT_PERPLEXITY_SELECTORS.turnContainer),
+    userTurn: prependUniqueSelectors(overrides?.userTurn, DEFAULT_PERPLEXITY_SELECTORS.userTurn),
+    assistantTurn: prependUniqueSelectors(overrides?.assistantTurn, DEFAULT_PERPLEXITY_SELECTORS.assistantTurn),
+    messageBody: prependUniqueSelectors(overrides?.messageBody, DEFAULT_PERPLEXITY_SELECTORS.messageBody),
+    title: prependUniqueSelectors(overrides?.title, DEFAULT_PERPLEXITY_SELECTORS.title),
+    modelBadge: prependUniqueSelectors(overrides?.modelBadge, DEFAULT_PERPLEXITY_SELECTORS.modelBadge),
+  };
+}
+
 export class PerplexityAdapter implements PlatformAdapter {
   readonly platform = 'perplexity' as const;
 
@@ -27,32 +43,30 @@ export class PerplexityAdapter implements PlatformAdapter {
     return PERPLEXITY_URL_PATTERN.test(url);
   }
 
-  detectConversation(doc: Document, url: string): boolean {
+  detectConversation(doc: Document, url: string, overrides?: Partial<PlatformSelectors>): boolean {
     if (!this.matchesUrl(url)) return false;
-    const combined = [
-      ...DEFAULT_PERPLEXITY_SELECTORS.userTurn,
-      ...DEFAULT_PERPLEXITY_SELECTORS.assistantTurn,
-    ].join(', ');
-    return doc.querySelectorAll(combined).length > 0;
+    const selectors = mergePerplexitySelectors(overrides);
+    return safeQuerySelectorAll(doc, [...selectors.userTurn, ...selectors.assistantTurn]).length > 0;
   }
 
-  getMetadata(doc: Document, url: string): ConversationMetadata {
-    const cleanUrl = url.replace(/[?#].*$/, '').replace(/\/+$/, '');
-    const idMatch = url.match(PERPLEXITY_ID_PATTERN);
-    const externalId = idMatch?.[1] ?? `perplexity_${encodeURIComponent(cleanUrl)}`;
-    const rawTitle =
-      queryFirst(doc, DEFAULT_PERPLEXITY_SELECTORS.title)?.textContent?.trim() ??
-      doc.title.replace(/\s*[-|]\s*Perplexity$/i, '').trim() ??
-      'Untitled Perplexity Research';
+  getMetadata(doc: Document, url: string, overrides?: Partial<PlatformSelectors>): ConversationMetadata {
+    const selectors = mergePerplexitySelectors(overrides);
+    const externalId = extractCanonicalExternalId(this.platform, url);
+    const rawTitle = resolveTitle(
+      doc,
+      selectors.title,
+      /\s*[-|]\s*Perplexity$/i,
+      'Untitled Perplexity Research',
+    );
 
     const modelText =
-      queryFirst(doc, DEFAULT_PERPLEXITY_SELECTORS.modelBadge)?.textContent?.trim() ??
+      queryFirst(doc, selectors.modelBadge)?.textContent?.trim() ??
       null;
 
     return {
       externalId,
       url,
-      title: rawTitle || 'Untitled Perplexity Research',
+      title: rawTitle,
       model: modelText || null,
     };
   }
@@ -61,18 +75,17 @@ export class PerplexityAdapter implements PlatformAdapter {
     doc: Document,
     overrides?: Partial<PlatformSelectors>,
   ): Message[] {
-    const userSel = (overrides?.userTurn ?? DEFAULT_PERPLEXITY_SELECTORS.userTurn).join(', ');
-    const assistantSel = (
-      overrides?.assistantTurn ?? DEFAULT_PERPLEXITY_SELECTORS.assistantTurn
-    ).join(', ');
-    const rawNodes = Array.from(doc.querySelectorAll(`${userSel}, ${assistantSel}`));
+    const selectors = mergePerplexitySelectors(overrides);
+    const rawNodes = filterNonChromeTurns(
+      safeQuerySelectorAll(doc, [...selectors.userTurn, ...selectors.assistantTurn]),
+    );
     const nodes = deduplicateTurnContainers(rawNodes);
     const now = new Date().toISOString();
     const messages: Message[] = [];
 
     nodes.forEach((node) => {
-      const isUser = node.matches(userSel);
-      const isAssistant = node.matches(assistantSel);
+      const isUser = safeMatches(node, selectors.userTurn);
+      const isAssistant = safeMatches(node, selectors.assistantTurn);
       const role = isUser
         ? 'user'
         : isAssistant
@@ -80,7 +93,11 @@ export class PerplexityAdapter implements PlatformAdapter {
           : messages.length % 2 === 0
             ? 'user'
             : 'assistant';
-      const contentMarkdown = elementToMarkdown(node);
+      const bodyNode = isUser ? node : (queryFirst(node, selectors.messageBody) ?? node);
+      let contentMarkdown = elementToMarkdown(bodyNode);
+      if (!contentMarkdown && bodyNode !== node) {
+        contentMarkdown = elementToMarkdown(node);
+      }
       if (!contentMarkdown) return;
 
       messages.push({
@@ -88,7 +105,7 @@ export class PerplexityAdapter implements PlatformAdapter {
         role,
         contentMarkdown,
         timestamp: now,
-        codeBlocks: extractCodeBlocks(node),
+        codeBlocks: extractCodeBlocks(bodyNode),
       });
     });
 
@@ -104,7 +121,7 @@ export class PerplexityAdapter implements PlatformAdapter {
     url: string,
     overrides?: Partial<PlatformSelectors>,
   ): CapturedConversationInput {
-    const metadata = this.getMetadata(doc, url);
+    const metadata = this.getMetadata(doc, url, overrides);
     const messages = this.extractMessages(doc, overrides);
 
     return {

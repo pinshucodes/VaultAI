@@ -1,4 +1,5 @@
 import JSZip from 'jszip';
+import { inferFilenameFromCodeAndInfo } from '../adapters/dom-utils';
 import type { Conversation } from '../schema/conversation';
 import { redactConversation, type RedactionOptions } from '../security/redactor';
 import { sanitizeArchiveFilename, sanitizeHttpUrl } from '../security/sanitize';
@@ -65,6 +66,20 @@ export function inferExtension(language: string): string {
   return LANGUAGE_EXTENSION_MAP[key] ?? 'txt';
 }
 
+function extractFenceInfoMap(markdown: string): Map<string, string> {
+  const map = new Map<string, string>();
+  const normalized = markdown.replace(/\r\n/g, '\n');
+  const fenceRegex = /^(`{3,})([^\n`]*)\n([\s\S]*?)^\1[ \t]*$/gim;
+  for (const match of normalized.matchAll(fenceRegex)) {
+    const info = (match[2] ?? '').trim();
+    const body = (match[3] ?? '').trim();
+    if (info && body && !map.has(body)) {
+      map.set(body, info);
+    }
+  }
+  return map;
+}
+
 export function extractConversationArtifacts(
   rawConversation: Conversation,
   options?: ExtractArtifactsOptions,
@@ -76,6 +91,7 @@ export function extractConversationArtifacts(
   let counter = 1;
 
   for (const msg of conversation.messages) {
+    const fenceInfoByCode = extractFenceInfoMap(msg.contentMarkdown);
     for (const block of msg.codeBlocks) {
       const code = block.code.trim();
       if (!code) continue;
@@ -85,8 +101,11 @@ export function extractConversationArtifacts(
       const pad = String(counter).padStart(2, '0');
       const defaultName =
         ext === 'Dockerfile' ? `${pad}-Dockerfile` : `${pad}-snippet-${lang || 'text'}.${ext}`;
-      const filename = block.filename
-        ? sanitizeArchiveFilename(block.filename, defaultName)
+      const inferredName =
+        block.filename ||
+        inferFilenameFromCodeAndInfo(code, fenceInfoByCode.get(code));
+      const filename = inferredName
+        ? sanitizeArchiveFilename(inferredName, defaultName)
         : defaultName;
 
       artifacts.push({
@@ -126,9 +145,28 @@ export async function buildArtifactsZipBlob(
   );
   const root = zip.folder(folderName) ?? zip;
 
+  const usedNames = new Set<string>();
+  const exportedFiles: Array<{ filename: string; language: string; lineCount: number }> = [];
+
   for (const item of items) {
-    const safeName = sanitizeArchiveFilename(item.filename, `snippet-${item.index}.txt`);
+    let safeName = sanitizeArchiveFilename(item.filename, `snippet-${item.index}.txt`);
+    if (usedNames.has(safeName)) {
+      const dotIdx = safeName.lastIndexOf('.');
+      const stem = dotIdx > 0 ? safeName.slice(0, dotIdx) : safeName;
+      const ext = dotIdx > 0 ? safeName.slice(dotIdx) : '';
+      let suffix = item.index;
+      while (usedNames.has(`${stem}-${suffix}${ext}`)) {
+        suffix += 1;
+      }
+      safeName = `${stem}-${suffix}${ext}`;
+    }
+    usedNames.add(safeName);
     root.file(safeName, `${item.code}\n`);
+    exportedFiles.push({
+      filename: safeName,
+      language: item.language,
+      lineCount: item.lineCount,
+    });
   }
 
   const manifest = {
@@ -136,11 +174,7 @@ export async function buildArtifactsZipBlob(
     platform: conversation.platform,
     sourceUrl: sanitizeHttpUrl(conversation.url),
     extractedAt: new Date().toISOString(),
-    files: items.map((a) => ({
-      filename: a.filename,
-      language: a.language,
-      lineCount: a.lineCount,
-    })),
+    files: exportedFiles,
   };
   root.file('vaultai-manifest.json', `${JSON.stringify(manifest, null, 2)}\n`);
 

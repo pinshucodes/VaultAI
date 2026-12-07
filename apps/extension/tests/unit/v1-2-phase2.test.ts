@@ -11,10 +11,6 @@ import {
   pushConversationToNotion,
 } from '@/core/integrations/notion';
 import type { Conversation } from '@/core/schema/conversation';
-import {
-  downloadEncryptedVaultFromDrive,
-  uploadEncryptedVaultToDrive,
-} from '@/core/sync/drive-appdata';
 
 const CONV: Conversation = {
   id: 'conv_p2',
@@ -47,7 +43,7 @@ const CONV: Conversation = {
   ],
 };
 
-describe('VaultAI v1.2 Phase 2 Modules (Notion, BYOK Semantic/Auto-Tag, Encrypted Drive Sync)', () => {
+describe('VaultAI v1.2 Phase 2 Modules (Notion, BYOK Semantic/Auto-Tag)', () => {
   it('chunks long text for Notion, normalizes languages, and pushes page via mocked API', async () => {
     expect(chunkText('a'.repeat(4000), 1900)).toHaveLength(3);
     expect(normalizeNotionLanguage('ts')).toBe('typescript');
@@ -107,46 +103,5 @@ describe('VaultAI v1.2 Phase 2 Modules (Notion, BYOK Semantic/Auto-Tag, Encrypte
     );
     expect(suggestion.suggestedTitle).toBe('Redis Lua Token Bucket');
     expect(suggestion.suggestedTags).toContain('rate-limiting');
-  });
-
-  it('uploads and downloads an AES-256-GCM encrypted vault via mocked Drive appDataFolder API', async () => {
-    let storedMultipart = '';
-    const mockFetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
-      const urlStr = String(url);
-      if (urlStr.includes('spaces=appDataFolder') && !storedMultipart) {
-        return { ok: true, json: async () => ({ files: [] }) };
-      }
-      if (urlStr.includes('uploadType=multipart')) {
-        storedMultipart = String(init?.body ?? '');
-        return { ok: true, json: async () => ({ id: 'drive_file_1' }) };
-      }
-      if (urlStr.includes('spaces=appDataFolder') && storedMultipart) {
-        return { ok: true, json: async () => ({ files: [{ id: 'drive_file_1' }] }) };
-      }
-      if (urlStr.includes('alt=media')) {
-        // Extract encrypted JSON envelope from multipart payload
-        const parts = storedMultipart.split('\r\n\r\n');
-        const envelopeJson = parts[2]?.split('\r\n--')[0] ?? '{}';
-        return { ok: true, json: async () => JSON.parse(envelopeJson) };
-      }
-      return { ok: false, status: 404 };
-    }) as unknown as typeof fetch;
-
-    const uploaded = await uploadEncryptedVaultToDrive(
-      { conversations: [CONV], folders: [] },
-      'my-strong-sync-passphrase',
-      'ya29.fake_token',
-      mockFetch,
-    );
-    expect(uploaded.fileId).toBe('drive_file_1');
-    // Verify plaintext title never appeared in the uploaded multipart body
-    expect(storedMultipart).not.toContain('Distributed Rate Limiter');
-
-    const restored = await downloadEncryptedVaultFromDrive(
-      'my-strong-sync-passphrase',
-      'ya29.fake_token',
-      mockFetch,
-    );
-    expect(restored?.conversations[0]?.title).toBe('Distributed Rate Limiter');
   });
 });

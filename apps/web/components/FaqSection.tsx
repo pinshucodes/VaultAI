@@ -17,7 +17,7 @@ const FAQ_DATA: FaqItem[] = [
   {
     question: 'How does the Model Context Protocol (MCP) server connect to Cursor or Claude Code?',
     answer:
-      'We provide a zero-config stdio MCP server (`vaultai-mcp`). Simply add `npx -y vaultai-mcp` to your Cursor or Claude Code MCP configuration file. Your IDE assistant can then autonomously query `search_vault`, `get_thread`, and `get_code_artifacts` to reference your past AI conversations without manual copy-pasting.',
+      'Use our zero-install local stdio MCP server (`npx -y vaultai-mcp`). Click "Export All Vault for MCP" in VaultAI Settings (or Bulk Export) to save `vaultai-mcp-export.json` into `~/vaultai-exports` (`VAULTAI_EXPORT_DIR`), then point your Cursor, Claude Code, Windsurf, or Gemini CLI MCP config to `npx -y vaultai-mcp`. Your IDE assistant can then call `list_threads`, `search_vault`, `get_thread`, and `get_code_artifacts` completely offline.',
   },
   {
     question: 'What happens when ChatGPT, Claude, or DeepSeek changes their web markup?',

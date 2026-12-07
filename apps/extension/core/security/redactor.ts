@@ -17,7 +17,7 @@ interface RedactionRule {
   category: string;
   group: keyof RedactionOptions;
   regex: RegExp;
-  replacement: string;
+  replacement: string | ((...args: string[]) => string);
 }
 
 const REDACTION_RULES: RedactionRule[] = [
@@ -88,6 +88,24 @@ const REDACTION_RULES: RedactionRule[] = [
     replacement: '[REDACTED_HUGGINGFACE_TOKEN]',
   },
   {
+    category: 'xai_key',
+    group: 'redactApiKeys',
+    regex: /\bxai-[a-zA-Z0-9_-]{20,}\b/g,
+    replacement: '[REDACTED_XAI_KEY]',
+  },
+  {
+    category: 'notion_token',
+    group: 'redactApiKeys',
+    regex: /\bntn_[a-zA-Z0-9]{20,}\b/g,
+    replacement: '[REDACTED_NOTION_TOKEN]',
+  },
+  {
+    category: 'env_secret',
+    group: 'redactApiKeys',
+    regex: /\b((?:[A-Z][A-Z0-9_]*_)?(?:API_KEY|SECRET_KEY|ACCESS_TOKEN|AUTH_TOKEN|PRIVATE_KEY|SECRET|PASSWORD|TOKEN)\s*=\s*)(?!\[REDACTED_)(?:"[^"\r\n]{8,}"|'[^'\r\n]{8,}'|[^\s"'#\r\n]{8,})/g,
+    replacement: (_m: string, prefix: string) => `${prefix}[REDACTED_ENV_SECRET]`,
+  },
+  {
     category: 'jwt_token',
     group: 'redactJwtAndTokens',
     regex: /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g,
@@ -98,6 +116,13 @@ const REDACTION_RULES: RedactionRule[] = [
     group: 'redactJwtAndTokens',
     regex: /\bBearer\s+[A-Za-z0-9._~+/=-]{16,}\b/gi,
     replacement: 'Bearer [REDACTED_TOKEN]',
+  },
+  {
+    category: 'database_url',
+    group: 'redactApiKeys',
+    regex: /\b((?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|rediss?|amqp):\/\/[^:\s/]+:)(?!\[REDACTED_)[^\s]+(@[A-Za-z0-9._-]+(?::\d+)?(?:\/[^\s]*)?)/gi,
+    replacement: (_m: string, prefix: string, suffix: string) =>
+      `${prefix}[REDACTED_PASSWORD]${suffix}`,
   },
   {
     category: 'email',
@@ -130,9 +155,12 @@ export function redactSecretsAndPii(
 
   for (const rule of REDACTION_RULES) {
     if (!effective[rule.group]) continue;
-    text = text.replace(rule.regex, () => {
+    text = text.replace(rule.regex, (...args: unknown[]) => {
       redactionCount += 1;
       found.add(rule.category);
+      if (typeof rule.replacement === 'function') {
+        return rule.replacement(...(args as string[]));
+      }
       return rule.replacement;
     });
   }

@@ -17,7 +17,7 @@ const COMPARISON_ROWS = [
   },
   {
     feature: 'Browser Permissions Scope',
-    vaultai: 'Narrow host permissions (only chatgpt, claude, gemini, deepseek)',
+    vaultai: 'Narrow host permissions (only ChatGPT, Claude, Gemini, DeepSeek, Perplexity, Grok, NotebookLM)',
     others: 'Demands dangerous <all_urls> full browser access',
     isVaultAdvantage: true,
   },
@@ -35,7 +35,7 @@ const COMPARISON_ROWS = [
   },
   {
     feature: 'Local MCP Server (Cursor / Claude Code)',
-    vaultai: 'Included free (npx vaultai-mcp stdio protocol)',
+    vaultai: 'Included open-source local stdio bridge (vaultai-mcp)',
     others: 'No developer IDE integration',
     isVaultAdvantage: true,
   },

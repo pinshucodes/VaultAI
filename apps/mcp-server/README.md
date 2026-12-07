@@ -1,14 +1,34 @@
 # `vaultai-mcp` — Local MCP Bridge for Coding Agents
 
-Expose your exported VaultAI browser chats (ChatGPT, Claude, Gemini, DeepSeek, Perplexity, Grok) directly to **Claude Code**, **Cursor**, **Windsurf**, and **Gemini CLI** over local `stdio` — 100% offline.
+Expose your exported VaultAI browser chats (ChatGPT, Claude, Gemini, DeepSeek, Perplexity, Grok, NotebookLM) directly to **Claude Code**, **Cursor**, **Windsurf**, and **Gemini CLI** over local `stdio` — 100% offline.
 
-## Setup
+## Quick Setup (`npx -y vaultai-mcp`)
+
+1. Open the VaultAI Side Panel → **Settings** (or **Bulk Export**) and click **Export All Vault for MCP (`vaultai-mcp-export.json`)**.
+2. Save the downloaded `vaultai-mcp-export.json` into `~/vaultai-exports` (or any directory set via `VAULTAI_EXPORT_DIR`).
+3. Add `vaultai` to your MCP config (`~/.claude.json`, Cursor `.cursor/mcp.json`, Windsurf, or Gemini CLI settings):
+
+```json
+{
+  "mcpServers": {
+    "vaultai": {
+      "command": "npx",
+      "args": ["-y", "vaultai-mcp"],
+      "env": {
+        "VAULTAI_EXPORT_DIR": "/Users/you/vaultai-exports"
+      }
+    }
+  }
+}
+```
+
+## Local Monorepo / Source Setup
+
+If running directly from the VaultAI monorepo instead of npm:
 
 ```bash
 pnpm --filter vaultai-mcp build
 ```
-
-Add to your MCP config (`~/.claude.json`, Cursor MCP settings, or Gemini CLI settings):
 
 ```json
 {
@@ -25,6 +45,7 @@ Add to your MCP config (`~/.claude.json`, Cursor MCP settings, or Gemini CLI set
 ```
 
 ## Available Tools
-- `search_vault(query, platform?, hasCode?)`
-- `get_thread(conversationId)`
-- `get_code_artifacts(conversationId, language?)`
+- `list_threads(platform?, limit?)` — List exported conversations sorted by recency.
+- `search_vault(query, platform?, hasCode?)` — Search across titles, tags, and message bodies.
+- `get_thread(conversationId)` — Retrieve the full Markdown transcript of a conversation.
+- `get_code_artifacts(conversationId, language?)` — Extract fenced code blocks from a conversation.

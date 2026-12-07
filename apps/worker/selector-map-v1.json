@@ -1,0 +1,105 @@
+{
+  "version": "2026.12.07-3",
+  "selectors": {
+    "chatgpt": {
+      "turnContainer": [
+        "[data-virtualized-turn]",
+        "[data-turn-key]",
+        "[data-content-search-turn-key]",
+        "article[data-testid^=\"conversation-turn\"]",
+        "[data-message-author-role]"
+      ],
+      "userTurn": [
+        "[data-chatgpt-search-unit-key$=\":user\"]",
+        "[data-content-search-unit-key$=\":user\"]",
+        "[data-user-message-bubble=\"true\"]",
+        ".group\\/user-message",
+        "[data-message-author-role=\"user\"]"
+      ],
+      "assistantTurn": [
+        "[data-chatgpt-assistant-response]",
+        "[data-final-response]",
+        "[data-chatgpt-search-unit-key$=\":assistant\"]",
+        "[data-response-body]",
+        "[data-markdown-text-style=\"assistant-message\"]",
+        "[data-message-author-role=\"assistant\"]"
+      ],
+      "messageBody": [
+        "[data-response-body]",
+        "[data-markdown-text-style=\"assistant-message\"]",
+        "[data-user-message-bubble=\"true\"] .text-size-chat.whitespace-pre-wrap",
+        "[data-user-message-bubble=\"true\"]",
+        ".markdown"
+      ],
+      "title": [
+        "header div.text-conversation-title.truncate",
+        "div.text-conversation-title.truncate",
+        "nav a[aria-current=\"page\"]"
+      ]
+    },
+    "claude": {
+      "turnContainer": [
+        "article[role=\"article\"][data-transcript-row=\"true\"]",
+        "[data-transcript-row=\"true\"]",
+        "[data-cds=\"UserMessage\"]",
+        "[data-cds=\"AssistantMessage\"]",
+        "article[data-perf-row=\"human\"]",
+        "article[data-perf-row=\"assistant\"]",
+        "[data-perf-row=\"human\"]",
+        "[data-perf-row=\"assistant\"]",
+        "[data-test-render-count]"
+      ],
+      "userTurn": [
+        "[data-cds=\"UserMessage\"]",
+        "article[data-perf-row=\"human\"]",
+        "[data-perf-row=\"human\"]",
+        "[data-testid=\"user-message\"]"
+      ],
+      "assistantTurn": [
+        "[data-cds=\"AssistantMessage\"]",
+        "article[data-perf-row=\"assistant\"]",
+        "[data-perf-row=\"assistant\"]",
+        "[data-testid=\"assistant-message\"]",
+        "[data-cds=\"Prose\"].prose",
+        "div.standard-markdown[data-alluvium=\"true\"]",
+        ".font-claude-message",
+        "[data-testid=\"chat-message-content\"]"
+      ],
+      "messageBody": [
+        "div.standard-markdown[data-alluvium=\"true\"]",
+        "[data-cds=\"Prose\"].prose",
+        "[data-cds=\"AssistantMessage\"]",
+        "[data-cds=\"UserMessage\"]",
+        ".standard-markdown"
+      ],
+      "title": [
+        "[role=\"toolbar\"][aria-label=\"Page tools\"] button[data-cds=\"Button\"][data-action=\"name\"][aria-label$=\", rename session\"] > span[dir=\"auto\"]",
+        "[data-testid=\"chat-title-button\"]"
+      ]
+    },
+    "gemini": {
+      "userTurn": ["user-query", "[data-test-id=\"user-query\"]"],
+      "assistantTurn": ["model-response", "[data-test-id=\"model-response\"]"]
+    },
+    "deepseek": {
+      "userTurn": ["[data-message-role=\"user\"]", ".ds-message--user"],
+      "assistantTurn": ["[data-message-role=\"assistant\"]", ".ds-message--assistant"]
+    },
+    "perplexity": {
+      "userTurn": ["[data-testid=\"user-query\"]", "h1[data-testid=\"query-title\"]"],
+      "assistantTurn": ["[data-testid=\"answer-content\"]", ".prose"]
+    },
+    "grok": {
+      "userTurn": ["[data-testid=\"user-message\"]"],
+      "assistantTurn": ["[data-testid=\"grok-response\"]"]
+    },
+    "notebooklm": {
+      "userTurn": ["[data-message-author=\"user\"]", ".user-message"],
+      "assistantTurn": [
+        "[data-message-author=\"model\"]",
+        "[data-message-author=\"assistant\"]",
+        ".model-message"
+      ]
+    }
+  }
+}

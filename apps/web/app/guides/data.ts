@@ -46,7 +46,7 @@ export const SEO_GUIDES: SeoGuide[] = [
     whyVaultAi: [
       '100% client-side KaTeX rendering — zero server uploads of private research or notes.',
       'Clean vector text, crisp tables, and readable code blocks.',
-      'Works identically across ChatGPT, Claude, Google Gemini, and DeepSeek.',
+      'Works identically across ChatGPT, Claude, Google Gemini, DeepSeek, Perplexity, Grok, and NotebookLM.',
     ],
   },
   {
@@ -83,7 +83,7 @@ export const SEO_GUIDES: SeoGuide[] = [
     ],
     whyVaultAi: [
       'Extracts primary objective, follow-up constraints, latest state, and latest code artifacts automatically.',
-      'Works across all 4 launch platforms: ChatGPT, Claude, Google Gemini, and DeepSeek.',
+      'Works across all 7 platforms: ChatGPT, Claude, Google Gemini, DeepSeek, Perplexity, Grok, and NotebookLM.',
       'Runs 100% locally in your browser with zero third-party AI inference cost.',
     ],
   },

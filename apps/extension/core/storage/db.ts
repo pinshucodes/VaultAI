@@ -11,8 +11,10 @@ import {
 } from '../schema/conversation';
 
 export const FREE_TIER_LIMITS = {
-  maxFolders: 3,
-  maxUniqueTags: 10,
+  maxFolders: Number.POSITIVE_INFINITY,
+  maxUniqueTags: Number.POSITIVE_INFINITY,
+  maxPrompts: Number.POSITIVE_INFINITY,
+  maxMcpSnapshotConversations: 3,
 } as const;
 
 export const STORAGE_QUOTA_ERROR_MESSAGE =
@@ -136,6 +138,37 @@ export class VaultDatabase extends Dexie {
 
 export const db = new VaultDatabase();
 
+function mergePreservedBookmarks(
+  existingMessages: Conversation['messages'],
+  incomingMessages: Conversation['messages'],
+): Conversation['messages'] {
+  const bookmarkedIds = new Set(
+    existingMessages.filter((m) => m.bookmarked).map((m) => m.id),
+  );
+  const sigCounts = new Map<string, number>();
+  for (const m of existingMessages) {
+    if (m.bookmarked && !incomingMessages.some((inc) => inc.id === m.id)) {
+      const sig = `${m.role}:${m.contentMarkdown.trim().slice(0, 160)}`;
+      sigCounts.set(sig, (sigCounts.get(sig) ?? 0) + 1);
+    }
+  }
+
+  if (bookmarkedIds.size === 0) return incomingMessages;
+
+  return incomingMessages.map((msg) => {
+    if (bookmarkedIds.has(msg.id)) {
+      return { ...msg, bookmarked: true };
+    }
+    const sig = `${msg.role}:${msg.contentMarkdown.trim().slice(0, 160)}`;
+    const remaining = sigCounts.get(sig) ?? 0;
+    if (remaining > 0) {
+      sigCounts.set(sig, remaining - 1);
+      return { ...msg, bookmarked: true };
+    }
+    return msg;
+  });
+}
+
 export async function upsertConversation(
   rawInput: CapturedConversationInput,
   database: VaultDatabase = db,
@@ -153,13 +186,17 @@ export async function upsertConversation(
         .first();
 
       if (existing) {
+        const mergedMessages = mergePreservedBookmarks(
+          existing.messages,
+          parsed.messages,
+        );
         const updated = ConversationSchema.parse({
           ...existing,
           url: parsed.url,
           title: parsed.title || existing.title,
           model: parsed.model ?? existing.model,
           hasCode,
-          messages: parsed.messages,
+          messages: mergedMessages,
           updatedAt: now,
         });
         await database.conversations.put(updated);
@@ -192,13 +229,17 @@ export async function upsertConversation(
             .equals([parsed.platform, parsed.externalId])
             .first();
           if (reloaded) {
+            const mergedMessages = mergePreservedBookmarks(
+              reloaded.messages,
+              parsed.messages,
+            );
             const updated = ConversationSchema.parse({
               ...reloaded,
               url: parsed.url,
               title: parsed.title || reloaded.title,
               model: parsed.model ?? reloaded.model,
               hasCode,
-              messages: parsed.messages,
+              messages: mergedMessages,
               updatedAt: now,
             });
             await database.conversations.put(updated);
@@ -360,7 +401,7 @@ export async function listAllTags(database: VaultDatabase = db): Promise<string[
 export async function updateConversationTags(
   conversationId: string,
   rawTags: string[],
-  options: { isPro?: boolean } = {},
+  _options: { isPro?: boolean } = {},
   database: VaultDatabase = db,
 ): Promise<Conversation | null> {
   try {
@@ -375,18 +416,6 @@ export async function updateConversationTags(
             .filter((t) => t.length > 0 && t.length <= 40),
         ),
       );
-
-      if (!options.isPro) {
-        const existingAllTags = new Set(await listAllTags(database));
-        for (const tag of cleaned) {
-          existingAllTags.add(tag);
-        }
-        if (existingAllTags.size > FREE_TIER_LIMITS.maxUniqueTags) {
-          throw new Error(
-            `Free tier supports up to ${FREE_TIER_LIMITS.maxUniqueTags} unique tags. Upgrade to Pro for unlimited tags.`,
-          );
-        }
-      }
 
       const updated: Conversation = {
         ...existing,
@@ -405,7 +434,7 @@ export async function createFolder(
   name: string,
   parentId: string | null = null,
   database: VaultDatabase = db,
-  options: { isPro?: boolean } = {},
+  _options: { isPro?: boolean } = {},
 ): Promise<Folder> {
   const trimmed = name.trim();
   if (!trimmed) {
@@ -414,15 +443,6 @@ export async function createFolder(
 
   try {
     return await database.transaction('rw', database.folders, async () => {
-      if (!options.isPro) {
-        const count = await database.folders.count();
-        if (count >= FREE_TIER_LIMITS.maxFolders) {
-          throw new Error(
-            `Free tier supports up to ${FREE_TIER_LIMITS.maxFolders} folders. Upgrade to Pro for unlimited folders.`,
-          );
-        }
-      }
-
       const now = new Date().toISOString();
       const folder = FolderSchema.parse({
         id: `fld_${generateUuidV7()}`,

@@ -12,7 +12,7 @@
     "test:canary": "pnpm --filter vaultai-extension test:canary",
     "audit:mv3": "pnpm --filter vaultai-extension audit:mv3",
     "typecheck": "pnpm --filter vaultai-extension typecheck",
-    "release:check": "pnpm typecheck && pnpm test && pnpm build:ext && pnpm audit:mv3 && pnpm zip:ext && pnpm zip:edge",
+    "release:check": "pnpm typecheck && pnpm test && pnpm build:ext && pnpm audit:mv3 && pnpm zip:ext && pnpm zip:edge && node scripts/prepare-web-downloads.mjs",
     "dev:worker": "pnpm --filter vaultai-worker dev",
     "deploy:worker:staging": "pnpm --filter vaultai-worker deploy:staging",
     "deploy:worker:prod": "pnpm --filter vaultai-worker deploy:prod",

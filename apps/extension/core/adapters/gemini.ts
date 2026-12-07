@@ -2,15 +2,19 @@ import type { CapturedConversationInput, Message } from '../schema/conversation'
 import {
   deduplicateTurnContainers,
   elementToMarkdown,
+  extractCanonicalExternalId,
   extractCodeBlocks,
   extractStructuralFallback,
+  filterNonChromeTurns,
   queryFirst,
+  resolveTitle,
+  safeMatches,
+  safeQuerySelectorAll,
 } from './dom-utils';
 import { resolveSelectors } from './selectors';
 import type { ConversationMetadata, PlatformAdapter, PlatformSelectors } from './types';
 
 const GEMINI_URL_PATTERN = /^https:\/\/gemini\.google\.com(?:\/|$)/i;
-const GEMINI_ID_PATTERN = /\/(?:app|share)\/([a-zA-Z0-9_-]+)/;
 
 export class GeminiAdapter implements PlatformAdapter {
   readonly platform = 'gemini' as const;
@@ -19,23 +23,30 @@ export class GeminiAdapter implements PlatformAdapter {
     return GEMINI_URL_PATTERN.test(url);
   }
 
-  detectConversation(doc: Document, url: string): boolean {
+  detectConversation(
+    doc: Document,
+    url: string,
+    overrides?: Partial<PlatformSelectors>,
+  ): boolean {
     if (!this.matchesUrl(url)) return false;
-    const selectors = resolveSelectors('gemini');
-    const combined = [...selectors.userTurn, ...selectors.assistantTurn].join(', ');
-    return doc.querySelectorAll(combined).length > 0;
+    const selectors = resolveSelectors('gemini', overrides);
+    return safeQuerySelectorAll(doc, [...selectors.userTurn, ...selectors.assistantTurn]).length > 0;
   }
 
-  getMetadata(doc: Document, url: string): ConversationMetadata {
-    const selectors = resolveSelectors('gemini');
-    const cleanUrl = url.replace(/[?#].*$/, '').replace(/\/+$/, '');
-    const idMatch = url.match(GEMINI_ID_PATTERN);
-    const externalId = idMatch?.[1] ?? `gemini_${encodeURIComponent(cleanUrl)}`;
+  getMetadata(
+    doc: Document,
+    url: string,
+    overrides?: Partial<PlatformSelectors>,
+  ): ConversationMetadata {
+    const selectors = resolveSelectors('gemini', overrides);
+    const externalId = extractCanonicalExternalId(this.platform, url);
 
-    const rawTitle =
-      queryFirst(doc, selectors.title)?.textContent?.trim() ??
-      doc.title.replace(/\s*[-|]\s*(Google\s+)?Gemini$/i, '').trim() ??
-      'Untitled Gemini Thread';
+    const rawTitle = resolveTitle(
+      doc,
+      selectors.title,
+      /\s*[-|]\s*(Google\s+)?Gemini$/i,
+      'Untitled Gemini Thread',
+    );
 
     const modelText =
       queryFirst(doc, selectors.modelBadge)?.textContent?.trim() ?? null;
@@ -43,7 +54,7 @@ export class GeminiAdapter implements PlatformAdapter {
     return {
       externalId,
       url,
-      title: rawTitle || 'Untitled Gemini Thread',
+      title: rawTitle,
       model: modelText || null,
     };
   }
@@ -53,23 +64,24 @@ export class GeminiAdapter implements PlatformAdapter {
     overrides?: Partial<PlatformSelectors>,
   ): Message[] {
     const selectors = resolveSelectors('gemini', overrides);
-    const userSelector = selectors.userTurn.join(', ');
-    const assistantSelector = selectors.assistantTurn.join(', ');
-    const combined = `${userSelector}, ${assistantSelector}`;
 
-    let turnNodes = Array.from(doc.querySelectorAll(combined));
+    let turnNodes = filterNonChromeTurns(
+      safeQuerySelectorAll(doc, [...selectors.userTurn, ...selectors.assistantTurn]),
+    );
     if (turnNodes.length === 0) {
-      turnNodes = Array.from(doc.querySelectorAll(selectors.turnContainer.join(', ')));
+      turnNodes = filterNonChromeTurns(
+        safeQuerySelectorAll(doc, selectors.turnContainer),
+      );
     }
     turnNodes = deduplicateTurnContainers(turnNodes);
     const now = new Date().toISOString();
     const messages: Message[] = [];
 
     turnNodes.forEach((node) => {
-      const isAssistant = node.matches(assistantSelector);
+      const isAssistant = safeMatches(node, selectors.assistantTurn);
       const isUser =
         !isAssistant &&
-        (node.matches(userSelector) || queryFirst(node, selectors.userTurn) !== null);
+        (safeMatches(node, selectors.userTurn) || queryFirst(node, selectors.userTurn) !== null);
       const role = isUser
         ? 'user'
         : isAssistant
@@ -78,7 +90,10 @@ export class GeminiAdapter implements PlatformAdapter {
             ? 'user'
             : 'assistant';
       const bodyNode = queryFirst(node, selectors.messageBody) ?? node;
-      const contentMarkdown = elementToMarkdown(bodyNode);
+      let contentMarkdown = elementToMarkdown(bodyNode);
+      if (!contentMarkdown && bodyNode !== node) {
+        contentMarkdown = elementToMarkdown(node);
+      }
       if (!contentMarkdown) return;
 
       messages.push({
@@ -102,7 +117,7 @@ export class GeminiAdapter implements PlatformAdapter {
     url: string,
     overrides?: Partial<PlatformSelectors>,
   ): CapturedConversationInput {
-    const metadata = this.getMetadata(doc, url);
+    const metadata = this.getMetadata(doc, url, overrides);
     const messages = this.extractMessages(doc, overrides);
 
     return {

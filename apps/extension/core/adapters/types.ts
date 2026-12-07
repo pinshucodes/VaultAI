@@ -21,8 +21,8 @@ export interface ConversationMetadata {
 export interface PlatformAdapter {
   readonly platform: PlatformId;
   matchesUrl(url: string): boolean;
-  detectConversation(doc: Document, url: string): boolean;
-  getMetadata(doc: Document, url: string): ConversationMetadata;
+  detectConversation(doc: Document, url: string, overrides?: Partial<PlatformSelectors>): boolean;
+  getMetadata(doc: Document, url: string, overrides?: Partial<PlatformSelectors>): ConversationMetadata;
   extractMessages(doc: Document, overrides?: Partial<PlatformSelectors>): Message[];
   capture(doc: Document, url: string, overrides?: Partial<PlatformSelectors>): CapturedConversationInput;
   watchDomChanges?(doc: Document, onChange: () => void): () => void;

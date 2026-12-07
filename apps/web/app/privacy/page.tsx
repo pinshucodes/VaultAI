@@ -22,7 +22,7 @@ export default function PrivacyPage() {
           </div>
           <h1 className="text-3xl font-extrabold text-white">VaultAI Privacy Policy</h1>
         </div>
-        <p className="text-xs text-slate-400 mb-8">Effective Date: November 21, 2026 • Local-First Architecture</p>
+        <p className="text-xs text-slate-400 mb-8">Effective Date: December 2026 • Local-First Architecture</p>
 
         <div className="space-y-8 text-sm text-slate-300 leading-relaxed">
           <section className="p-5 rounded-2xl bg-[#090e1a] border border-slate-800">
@@ -35,7 +35,7 @@ export default function PrivacyPage() {
           <section className="p-5 rounded-2xl bg-[#090e1a] border border-slate-800">
             <h2 className="text-lg font-bold text-white mb-2">2. Minimal Browser Permissions</h2>
             <p>
-              VaultAI requests only <code className="text-blue-300 bg-blue-950/60 px-1 py-0.5 rounded font-mono text-xs">storage</code>, <code className="text-blue-300 bg-blue-950/60 px-1 py-0.5 rounded font-mono text-xs">sidePanel</code>, <code className="text-blue-300 bg-blue-950/60 px-1 py-0.5 rounded font-mono text-xs">activeTab</code>, and explicit host permissions for supported AI platforms (ChatGPT, Claude, Google Gemini, DeepSeek). VaultAI never requests broad <code className="text-rose-300 bg-rose-950/60 px-1 py-0.5 rounded font-mono text-xs">&lt;all_urls&gt;</code> access.
+              VaultAI requests only <code className="text-blue-300 bg-blue-950/60 px-1 py-0.5 rounded font-mono text-xs">storage</code>, <code className="text-blue-300 bg-blue-950/60 px-1 py-0.5 rounded font-mono text-xs">sidePanel</code>, <code className="text-blue-300 bg-blue-950/60 px-1 py-0.5 rounded font-mono text-xs">activeTab</code>, <code className="text-blue-300 bg-blue-950/60 px-1 py-0.5 rounded font-mono text-xs">alarms</code>, and explicit host permissions for supported AI platforms (ChatGPT, Claude, Google Gemini, DeepSeek, Perplexity, Grok, and NotebookLM). VaultAI never requests broad <code className="text-rose-300 bg-rose-950/60 px-1 py-0.5 rounded font-mono text-xs">&lt;all_urls&gt;</code> access.
             </p>
           </section>
 
@@ -48,6 +48,9 @@ export default function PrivacyPage() {
               <li>
                 <strong className="text-white">Pro License Validation:</strong> If you upgrade to VaultAI Pro, your license key and a random anonymous browser instance ID are validated with Dodo Payments (our Merchant of Record) to unlock Pro features on up to 3 devices.
               </li>
+              <li>
+                <strong className="text-white">Optional User-Configured Integrations:</strong> Only if you explicitly click Push to Notion or AI Tag and enter your own Notion token or OpenAI/Gemini API key, VaultAI sends the selected thread directly from your browser to Notion or your chosen AI provider. VaultAI never proxies or stores these keys remotely.
+              </li>
             </ul>
           </section>
 
@@ -56,6 +59,19 @@ export default function PrivacyPage() {
             <p>
               Because all data lives locally on your device, you can delete individual conversations at any time inside the Side Panel, or remove all VaultAI data permanently by uninstalling the extension.
             </p>
+          </section>
+
+          <section className="p-5 rounded-2xl bg-[#090e1a] border border-slate-800">
+            <h2 className="text-lg font-bold text-white mb-2">5. Support &amp; Contact</h2>
+            <p className="mb-3">
+              Have a question about privacy, licensing, or a broken AI platform layout? Reach our maintenance queue directly without sharing any private chat transcripts.
+            </p>
+            <Link
+              href="/report"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition-colors"
+            >
+              <span>Report a Broken Platform or Contact Support</span>
+            </Link>
           </section>
         </div>
       </main>

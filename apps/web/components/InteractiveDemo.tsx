@@ -82,7 +82,7 @@ const INITIAL_CONVERSATIONS: MockConversation[] = [
       redactedText:
         'To prevent replay attacks during token refresh, implement family tracking. When user requests refresh, issue a new pair and record the previous token in Redis with TTL. Using API key: [REDACTED_ANTHROPIC_KEY] for authentication sync.',
       codeSnippet: {
-        filename: 'src/auth/token-service.ts',
+        filename: 'token-service.ts',
         language: 'typescript',
         cleanCode: `import { createHash } from 'node:crypto';
 import { redis } from '../lib/redis';
@@ -152,7 +152,7 @@ vaultai_version: "1.2.0"
 ### Implementation
 \`\`\`typescript
 // src/auth/token-service.ts
-const ANTHROPIC_WEBHOOK = "\${MOCK_ANTHROPIC_KEY}";
+const ANTHROPIC_WEBHOOK = "${MOCK_ANTHROPIC_KEY}";
 export async function rotateRefreshToken(...) { ... }
 \`\`\``,
       redacted: `---
@@ -186,23 +186,32 @@ export async function rotateRefreshToken(...) { ... }
         'With CSPRNG generating 256 bits of entropy for each token family secret, birthday bound attack probabilities remain mathematically negligible under high-concurrency rotation.',
     },
     zipFiles: [
-      { name: 'src/auth/token-service.ts', size: '2.4 KB', type: 'TypeScript' },
-      { name: 'src/lib/redis.ts', size: '1.2 KB', type: 'TypeScript' },
-      { name: 'migrations/003_auth_tables.sql', size: '890 B', type: 'SQL' },
+      { name: 'token-service.ts', size: '2.4 KB', type: 'TypeScript' },
+      { name: 'redis.ts', size: '1.2 KB', type: 'TypeScript' },
+      { name: '003_auth_tables.sql', size: '890 B', type: 'SQL' },
     ],
-    contextHandoff: `<handoff_context>
-  <task>Implement secure JWT Refresh Token Rotation in Node/Fastify</task>
-  <stack>TypeScript, Fastify, Redis, node:crypto</stack>
-  <decisions_made>
-    1. Used Token Family IDs in Redis sets to detect replay attacks.
-    2. Replay trigger immediately invalidates all issued child tokens in that family.
-    3. Revocation entries TTL match maximum refresh token lifetime (7 days).
-  </decisions_made>
-  <next_steps>
-    - Add rate limiting to /auth/refresh endpoint (max 5 attempts/min per IP).
-    - Wire automated cleanup test with vitest and fake-redis.
-  </next_steps>
-</handoff_context>`,
+    contextHandoff: `# CONTEXT.md — JWT Refresh Token Rotation with Redis Blacklist
+
+## Session Metadata
+- **Origin Platform:** CLAUDE (Claude 3.7 Sonnet)
+- **Captured Turns:** 2 (1 user / 1 assistant)
+- **Source Thread:** https://claude.ai/chat/e482-auth-rotation
+- **Tags:** #auth, #redis, #security, #typescript
+
+## Primary Objective
+How should I implement secure refresh token rotation in Fastify with Redis token invalidation and secret rotation?
+
+## Latest State & Decisions
+To prevent replay attacks during token refresh, implement family tracking in Redis sets with TTL and revoke the active token family on reuse detection.
+
+## Latest Code / Artifacts
+### token-service.ts (typescript)
+\`\`\`typescript
+export async function rotateRefreshToken(tokenFamilyId: string, currentToken: string) { ... }
+\`\`\`
+
+## Continuation Instruction
+You are the next assistant picking up this session seamlessly. Do not repeat solved steps—confirm your understanding briefly and continue directly from the latest state above.`,
   },
   {
     id: 'conv-2',
@@ -220,7 +229,7 @@ export async function rotateRefreshToken(...) { ... }
       redactedText:
         'For 1M vectors of 1536 dimensions (OpenAI text-embedding-3-small), set m = 16 and ef_construction = 128. For higher recall at query time, increase hnsw.ef_search to 64. OpenAI API Key for verification: [REDACTED_OPENAI_KEY].',
       codeSnippet: {
-        filename: 'schema/vector_index.sql',
+        filename: 'vector_index.sql',
         language: 'sql',
         cleanCode: `-- Create high-recall HNSW index for embeddings
 CREATE INDEX ON documents 
@@ -262,13 +271,25 @@ tags: [pgvector, postgres, hnsw, sql]
         'Hierarchical Navigable Small World graphs approximate nearest neighbor lookups in logarithmic time relative to dataset size N.',
     },
     zipFiles: [
-      { name: 'schema/vector_index.sql', size: '1.1 KB', type: 'SQL' },
-      { name: 'benchmarks/query_speed.py', size: '3.1 KB', type: 'Python' },
+      { name: 'vector_index.sql', size: '1.1 KB', type: 'SQL' },
+      { name: 'query_speed.py', size: '3.1 KB', type: 'Python' },
     ],
-    contextHandoff: `<handoff_context>
-  <task>Optimize pgvector HNSW indexing for 1M documents</task>
-  <params>m=16, ef_construction=128, ef_search=64</params>
-</handoff_context>`,
+    contextHandoff: `# CONTEXT.md — Vector Search Index Optimization with HNSW in PostgreSQL
+
+## Session Metadata
+- **Origin Platform:** CHATGPT (ChatGPT-4o)
+- **Captured Turns:** 2 (1 user / 1 assistant)
+- **Source Thread:** https://chatgpt.com/c/pgvector-hnsw
+- **Tags:** #pgvector, #postgres, #hnsw, #sql
+
+## Primary Objective
+What are the optimal m and ef_construction parameters for a 1M document vector search index in pgvector?
+
+## Latest State & Decisions
+Set m = 16 and ef_construction = 128 for 1536-dim embeddings, and tune hnsw.ef_search = 64 at query time.
+
+## Continuation Instruction
+You are the next assistant picking up this session seamlessly. Do not repeat solved steps—confirm your understanding briefly and continue directly from the latest state above.`,
   },
   {
     id: 'conv-3',
@@ -325,9 +346,21 @@ tags: [math, deepseek, reasoning]
         'VaultAI styles LaTeX equations client-side with full KaTeX math font ligature support ready for academic PDF printing.',
     },
     zipFiles: [{ name: 'proof.py', size: '750 B', type: 'Python' }],
-    contextHandoff: `<handoff_context>
-  <task>Verify Cauchy Integral Theorem</task>
-</handoff_context>`,
+    contextHandoff: `# CONTEXT.md — DeepSeek-R1 Math Reasoning: Complex Analysis Proof
+
+## Session Metadata
+- **Origin Platform:** DEEPSEEK (DeepSeek-R1)
+- **Captured Turns:** 2 (1 user / 1 assistant)
+- **Tags:** #math, #deepseek, #reasoning, #katex
+
+## Primary Objective
+Prove that the contour integral of 1/z over the unit circle equals 2*pi*i.
+
+## Latest State & Decisions
+Using z = e^(i*theta), dz = i*e^(i*theta) dtheta, the contour integral evaluates cleanly to 2*pi*i.
+
+## Continuation Instruction
+You are the next assistant picking up this session seamlessly. Do not repeat solved steps—confirm your understanding briefly and continue directly from the latest state above.`,
   },
   {
     id: 'conv-4',
@@ -344,7 +377,7 @@ tags: [math, deepseek, reasoning]
       redactedText:
         'In React 19, useActionState wraps your Server Action, while useOptimistic provides zero-latency updates before server confirmation.',
       codeSnippet: {
-        filename: 'components/TodoItem.tsx',
+        filename: 'TodoItem.tsx',
         language: 'typescript',
         cleanCode: `'use client';
 import { useOptimistic } from 'react';
@@ -405,12 +438,24 @@ tags: [react19, nextjs, typescript]
       explanation: 'Optimistic updates bypass round-trip network latency for immediate user feedback.',
     },
     zipFiles: [
-      { name: 'components/TodoItem.tsx', size: '1.8 KB', type: 'TypeScript' },
-      { name: 'actions/todos.ts', size: '2.1 KB', type: 'TypeScript' },
+      { name: 'TodoItem.tsx', size: '1.8 KB', type: 'TypeScript' },
+      { name: 'todos.ts', size: '2.1 KB', type: 'TypeScript' },
     ],
-    contextHandoff: `<handoff_context>
-  <task>Implement React 19 useOptimistic + Next.js 15 Server Actions</task>
-</handoff_context>`,
+    contextHandoff: `# CONTEXT.md — Next.js 15 Server Actions with Optimistic UI & Zod
+
+## Session Metadata
+- **Origin Platform:** GEMINI (Gemini 2.0 Flash)
+- **Captured Turns:** 2 (1 user / 1 assistant)
+- **Tags:** #react19, #nextjs, #typescript, #zod
+
+## Primary Objective
+How do I combine useOptimistic with Server Actions and Zod validation in React 19?
+
+## Latest State & Decisions
+Wrap Server Actions with useActionState and layer useOptimistic for zero-latency UI feedback.
+
+## Continuation Instruction
+You are the next assistant picking up this session seamlessly. Do not repeat solved steps—confirm your understanding briefly and continue directly from the latest state above.`,
   },
 ];
 
@@ -473,7 +518,7 @@ export default function InteractiveDemo() {
           redactedText:
             'Use the Redlock algorithm: acquire lock on N/2+1 instances within validity drift window. Client secret: [REDACTED_ANTHROPIC_KEY].',
           codeSnippet: {
-            filename: 'lock/redlock.go',
+            filename: 'redlock.go',
             language: 'go',
             cleanCode: `package lock
 
@@ -551,13 +596,24 @@ tags: [redis, golang, concurrency, redlock]
             'A distributed lock is only valid if acquired across a majority quorum before validity window expiration.',
         },
         zipFiles: [
-          { name: 'lock/redlock.go', size: '1.9 KB', type: 'Go' },
-          { name: 'lock/redlock_test.go', size: '2.8 KB', type: 'Go' },
+          { name: 'redlock.go', size: '1.9 KB', type: 'Go' },
+          { name: 'redlock_test.go', size: '2.8 KB', type: 'Go' },
         ],
-        contextHandoff: `<handoff_context>
-  <task>Implement Redlock distributed locking in Go</task>
-  <quorum>2 of 3 Redis instances required</quorum>
-</handoff_context>`,
+        contextHandoff: `# CONTEXT.md — Distributed Mutex Lock with Redlock Algorithm in Go
+
+## Session Metadata
+- **Origin Platform:** CLAUDE (Claude 3.7 Sonnet)
+- **Captured Turns:** 2 (1 user / 1 assistant)
+- **Tags:** #redis, #golang, #concurrency, #redlock
+
+## Primary Objective
+How to implement a fault-tolerant distributed locking mechanism across 3 Redis nodes in Go?
+
+## Latest State & Decisions
+Acquire lock across N/2+1 Redis instances within validity drift window.
+
+## Continuation Instruction
+You are the next assistant picking up this session seamlessly. Do not repeat solved steps—confirm your understanding briefly and continue directly from the latest state above.`,
       };
 
       setConversations((prev) => [newConv, ...prev]);
@@ -612,7 +668,7 @@ tags: [redis, golang, concurrency, redlock]
               <span className="w-2.5 sm:w-3 h-2.5 sm:h-3 rounded-full bg-amber-500/80"></span>
               <span className="w-2.5 sm:w-3 h-2.5 sm:h-3 rounded-full bg-emerald-500/80"></span>
               <span className="ml-2 font-mono text-[10px] sm:text-[11px] text-slate-300 hidden md:inline">
-                Chrome Side Panel • VaultAI v1.2 (Active IndexedDB)
+                Chrome Side Panel • VaultAI v1.0 (Active IndexedDB)
               </span>
             </div>
 
@@ -710,7 +766,7 @@ tags: [redis, golang, concurrency, redlock]
           {/* Side Panel Layout Grid */}
           <div className="grid grid-cols-1 lg:grid-cols-12 min-h-[580px]">
             {/* Left Column: Side Panel Search & Conversation List (4 cols) */}
-            <div className="lg:col-span-4 border-b lg:border-b-0 lg:border-r border-slate-800 bg-[#070c18] flex flex-col">
+            <div className="lg:col-span-4 min-w-0 border-b lg:border-b-0 lg:border-r border-slate-800 bg-[#070c18] flex flex-col">
               {/* Search Bar */}
               <div className="p-3 border-b border-slate-800">
                 <div className="relative">
@@ -824,7 +880,7 @@ tags: [redis, golang, concurrency, redlock]
             </div>
 
             {/* Right Column: Conversation Preview & Export Studio (8 cols) */}
-            <div className="lg:col-span-8 flex flex-col bg-[#0b1220]">
+            <div className="lg:col-span-8 min-w-0 flex flex-col bg-[#0b1220]">
               {/* Active Conversation Header Bar */}
               <div className="p-4 border-b border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#0d1527]">
                 <div>

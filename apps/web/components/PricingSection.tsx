@@ -12,6 +12,7 @@ import {
   CheckCircle2,
   HelpCircle,
 } from 'lucide-react';
+import { openInstallExtensionModal } from './InstallExtensionModal';
 
 interface PricingProps {
   monthlyUrl: string;
@@ -43,6 +44,8 @@ export default function PricingSection({ monthlyUrl, annualUrl, lifetimeUrl }: P
           {/* Billing Switcher Pills (Wrap-safe for mobile screens <420px) */}
           <div className="flex flex-wrap sm:inline-flex items-center justify-center p-1 mt-8 rounded-2xl sm:rounded-xl bg-slate-900 border border-slate-800 text-[11px] sm:text-xs font-medium max-w-full gap-1">
             <button
+              type="button"
+              aria-pressed={billingCycle === 'lifetime'}
               onClick={() => setBillingCycle('lifetime')}
               className={`flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 rounded-lg transition-all ${
                 billingCycle === 'lifetime'
@@ -57,6 +60,8 @@ export default function PricingSection({ monthlyUrl, annualUrl, lifetimeUrl }: P
             </button>
 
             <button
+              type="button"
+              aria-pressed={billingCycle === 'annual'}
               onClick={() => setBillingCycle('annual')}
               className={`flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 rounded-lg transition-all ${
                 billingCycle === 'annual'
@@ -69,6 +74,8 @@ export default function PricingSection({ monthlyUrl, annualUrl, lifetimeUrl }: P
             </button>
 
             <button
+              type="button"
+              aria-pressed={billingCycle === 'monthly'}
               onClick={() => setBillingCycle('monthly')}
               className={`flex-1 sm:flex-none px-3 sm:px-4 py-2 rounded-lg transition-all text-center ${
                 billingCycle === 'monthly'
@@ -103,43 +110,66 @@ export default function PricingSection({ monthlyUrl, annualUrl, lifetimeUrl }: P
               <div className="space-y-3 border-t border-slate-800/80 pt-6 text-xs text-slate-300">
                 <div className="flex items-center gap-2.5">
                   <Check className="w-4 h-4 text-emerald-400 shrink-0" />
-                  <span>Up to 2 AI platforms (e.g. ChatGPT + Claude)</span>
+                  <span>All 7 platforms (ChatGPT, Claude, Gemini, DeepSeek, Perplexity, Grok, NotebookLM)</span>
                 </div>
                 <div className="flex items-center gap-2.5">
                   <Check className="w-4 h-4 text-emerald-400 shrink-0" />
-                  <span>3 organization folders &amp; 10 custom tags</span>
+                  <span>Unlimited local folders, tags &amp; saved slash prompts</span>
                 </div>
                 <div className="flex items-center gap-2.5">
                   <Check className="w-4 h-4 text-emerald-400 shrink-0" />
-                  <span>Sub-50ms offline full-text search</span>
+                  <span>BYOK AI Auto-Title &amp; Auto-Tag (bring your Gemini/OpenAI key)</span>
                 </div>
                 <div className="flex items-center gap-2.5">
                   <Check className="w-4 h-4 text-emerald-400 shrink-0" />
-                  <span>Standard Markdown &amp; Plain Text export</span>
+                  <span>2 watermarked Minimal Styled KaTeX PDFs / day + 3-thread MCP snapshot</span>
                 </div>
                 <div className="flex items-center gap-2.5">
                   <Check className="w-4 h-4 text-emerald-400 shrink-0" />
-                  <span>100% private IndexedDB local storage</span>
+                  <span>Single-chat .md, .txt, .json &amp; obsidian:// URI export</span>
+                </div>
+                <div className="flex items-center gap-2.5">
+                  <Check className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <span>Sub-50ms offline MiniSearch, Secret Redactor &amp; AES-256-GCM backup</span>
                 </div>
               </div>
             </div>
 
             <div className="pt-8">
-              <a
-                href="#live-demo"
+              <button
+                type="button"
+                onClick={openInstallExtensionModal}
                 className="block w-full py-3 text-center text-xs font-semibold rounded-xl bg-slate-800 text-slate-200 hover:bg-slate-700 hover:text-white transition-colors"
               >
                 Install Free Extension
-              </a>
+              </button>
             </div>
           </div>
 
-          {/* Tier 2: Lifetime Pro (Featured) */}
-          <div className="relative flex flex-col justify-between p-6 sm:p-8 rounded-2xl bg-gradient-to-b from-[#0e1833] to-[#0a1124] border-2 border-blue-500 shadow-2xl shadow-blue-500/20 transform md:-translate-y-2">
+          {/* Tier 2: Lifetime Pro (Featured when Lifetime billing tab is selected) */}
+          <div
+            className={`relative flex flex-col justify-between p-6 sm:p-8 rounded-2xl transition-all ${
+              billingCycle === 'lifetime'
+                ? 'bg-gradient-to-b from-[#0e1833] to-[#0a1124] border-2 border-blue-500 shadow-2xl shadow-blue-500/20 transform md:-translate-y-2'
+                : 'bg-[#090e1a] border border-slate-800 shadow-xl'
+            }`}
+          >
             {/* Best Value Banner */}
-            <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 px-3.5 py-1 rounded-full bg-gradient-to-r from-blue-600 to-indigo-600 text-white text-[11px] font-bold tracking-wide uppercase shadow-md flex items-center gap-1.5">
-              <Sparkles className="w-3 h-3 text-amber-300" />
-              <span>Most Popular • Early Bird</span>
+            <div
+              className={`absolute -top-3.5 left-1/2 -translate-x-1/2 px-3.5 py-1 rounded-full text-[11px] font-bold tracking-wide uppercase shadow-md flex items-center gap-1.5 whitespace-nowrap ${
+                billingCycle === 'lifetime'
+                  ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white'
+                  : 'bg-slate-800 border border-slate-700 text-slate-300'
+              }`}
+            >
+              <Sparkles
+                className={`w-3 h-3 ${
+                  billingCycle === 'lifetime' ? 'text-amber-300' : 'text-slate-400'
+                }`}
+              />
+              <span>
+                {billingCycle === 'lifetime' ? 'Selected • Early Bird' : 'Best Value • Early Bird'}
+              </span>
             </div>
 
             <div>
@@ -154,37 +184,33 @@ export default function PricingSection({ monthlyUrl, annualUrl, lifetimeUrl }: P
                 <span className="text-sm font-medium text-slate-400">one-time payment</span>
               </div>
               <p className="text-xs text-blue-200/80 mb-6">
-                All 4+ platforms, unlimited folders, all 4 export engines, MCP server, and future updates.
+                Launch-week Early Bird offer before retiring Lifetime &amp; raising Annual post-launch. All 7 platforms, Word .docx, bulk sync, and updates.
               </p>
 
               <div className="space-y-3 border-t border-blue-500/30 pt-6 text-xs text-slate-200">
                 <div className="flex items-center gap-2.5">
                   <Check className="w-4 h-4 text-blue-400 shrink-0" />
-                  <span className="font-semibold text-white">All 4+ Platforms: ChatGPT, Claude, Gemini, DeepSeek</span>
+                  <span className="font-semibold text-white">Bulk Obsidian Vault .zip + Word (.docx) local export</span>
                 </div>
                 <div className="flex items-center gap-2.5">
                   <Check className="w-4 h-4 text-blue-400 shrink-0" />
-                  <span>Unlimited folders, tags &amp; indexed chats</span>
+                  <span className="font-semibold text-white">Persisted Direct Obsidian Folder Sync &amp; Full-Vault MCP Sync</span>
                 </div>
                 <div className="flex items-center gap-2.5">
                   <Check className="w-4 h-4 text-blue-400 shrink-0" />
-                  <span className="font-semibold text-white">Obsidian YAML, KaTeX PDF &amp; Code ZIP Exporters</span>
+                  <span>Notion Direct Push (full paginated blocks)</span>
                 </div>
                 <div className="flex items-center gap-2.5">
                   <Check className="w-4 h-4 text-blue-400 shrink-0" />
-                  <span>CONTEXT.md AI Handoff for Cursor &amp; Claude Code</span>
+                  <span>Unlimited Styled KaTeX PDFs, Academic/Dark-Dev Themes &amp; Watermark Removal</span>
                 </div>
                 <div className="flex items-center gap-2.5">
                   <Check className="w-4 h-4 text-blue-400 shrink-0" />
-                  <span>Automated Secret Redactor (masks API keys &amp; tokens)</span>
+                  <span>Code &amp; Artifact ZIP Extractor + CONTEXT.md Handoff</span>
                 </div>
                 <div className="flex items-center gap-2.5">
                   <Check className="w-4 h-4 text-blue-400 shrink-0" />
-                  <span>Side-by-side Multi-LLM Compare Panel</span>
-                </div>
-                <div className="flex items-center gap-2.5">
-                  <Check className="w-4 h-4 text-blue-400 shrink-0" />
-                  <span>Slash Command Palette (<code className="text-blue-300">/vault</code>) &amp; Prompt Library</span>
+                  <span>Cross-Model Diff across saved threads</span>
                 </div>
                 <div className="flex items-center gap-2.5">
                   <Check className="w-4 h-4 text-blue-400 shrink-0" />
@@ -196,7 +222,11 @@ export default function PricingSection({ monthlyUrl, annualUrl, lifetimeUrl }: P
             <div className="pt-8">
               <a
                 href={lifetimeUrl}
-                className="group flex items-center justify-center gap-2 w-full py-3.5 text-center text-sm font-bold rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 text-white hover:from-blue-500 hover:to-indigo-500 shadow-lg shadow-blue-500/30 active:scale-95 transition-all"
+                className={`group flex items-center justify-center gap-2 w-full py-3.5 text-center text-sm font-bold rounded-xl active:scale-95 transition-all ${
+                  billingCycle === 'lifetime'
+                    ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white hover:from-blue-500 hover:to-indigo-500 shadow-lg shadow-blue-500/30'
+                    : 'bg-slate-800 text-slate-200 hover:bg-slate-700 hover:text-white'
+                }`}
               >
                 <span>Get Lifetime Pro for $39</span>
                 <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
@@ -208,8 +238,23 @@ export default function PricingSection({ monthlyUrl, annualUrl, lifetimeUrl }: P
             </div>
           </div>
 
-          {/* Tier 3: Pro Subscription */}
-          <div className="flex flex-col justify-between p-6 sm:p-8 rounded-2xl bg-[#090e1a] border border-slate-800 shadow-xl">
+          {/* Tier 3: Pro Subscription (Featured when Annual or Monthly billing tab is selected) */}
+          <div
+            className={`relative flex flex-col justify-between p-6 sm:p-8 rounded-2xl transition-all ${
+              billingCycle !== 'lifetime'
+                ? 'bg-gradient-to-b from-[#0e1833] to-[#0a1124] border-2 border-blue-500 shadow-2xl shadow-blue-500/20 transform md:-translate-y-2'
+                : 'bg-[#090e1a] border border-slate-800 shadow-xl'
+            }`}
+          >
+            {billingCycle !== 'lifetime' && (
+              <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 px-3.5 py-1 rounded-full bg-gradient-to-r from-blue-600 to-indigo-600 text-white text-[11px] font-bold tracking-wide uppercase shadow-md flex items-center gap-1.5 whitespace-nowrap">
+                <Zap className="w-3 h-3 text-amber-300" />
+                <span>
+                  {billingCycle === 'annual' ? 'Selected • Save 82% Yearly' : 'Selected • Flexible Monthly'}
+                </span>
+              </div>
+            )}
+
             <div>
               <div className="flex items-center justify-between mb-4">
                 <h3 className="text-xl font-bold text-white">Pro Subscription</h3>
@@ -228,25 +273,25 @@ export default function PricingSection({ monthlyUrl, annualUrl, lifetimeUrl }: P
               <p className="text-xs text-slate-400 mb-6">
                 {billingCycle === 'annual'
                   ? 'Billed annually (~$1.58/mo equivalent). Save 82% compared to monthly.'
-                  : 'Billed monthly. Cancel anytime with 1 click in customer portal.'}
+                  : 'Billed monthly ($9/mo). Cancel anytime with 1 click in customer portal.'}
               </p>
 
               <div className="space-y-3 border-t border-slate-800/80 pt-6 text-xs text-slate-300">
                 <div className="flex items-center gap-2.5">
                   <Check className="w-4 h-4 text-emerald-400 shrink-0" />
-                  <span>All 4+ platforms &amp; unlimited storage</span>
+                  <span>Bulk Obsidian ZIP, Word (.docx) &amp; Persisted Folder Sync</span>
                 </div>
                 <div className="flex items-center gap-2.5">
                   <Check className="w-4 h-4 text-emerald-400 shrink-0" />
-                  <span>All 4 Pro Exporters &amp; Code ZIPs</span>
+                  <span>Full-Vault MCP Sync, Notion Push &amp; Cross-Model Diff</span>
                 </div>
                 <div className="flex items-center gap-2.5">
                   <Check className="w-4 h-4 text-emerald-400 shrink-0" />
-                  <span>Automated Secret Redaction Engine</span>
+                  <span>Unlimited KaTeX PDFs, Themes, Code ZIPs &amp; CONTEXT.md</span>
                 </div>
                 <div className="flex items-center gap-2.5">
                   <Check className="w-4 h-4 text-emerald-400 shrink-0" />
-                  <span>Prompt Library &amp; Compare Panel</span>
+                  <span>Activate on up to 3 personal browsers / machines</span>
                 </div>
                 <div className="flex items-center gap-2.5">
                   <Check className="w-4 h-4 text-emerald-400 shrink-0" />
@@ -258,9 +303,18 @@ export default function PricingSection({ monthlyUrl, annualUrl, lifetimeUrl }: P
             <div className="pt-8">
               <a
                 href={billingCycle === 'annual' ? annualUrl : monthlyUrl}
-                className="block w-full py-3 text-center text-xs font-semibold rounded-xl bg-slate-800 text-slate-200 hover:bg-slate-700 hover:text-white transition-colors"
+                className={`group flex items-center justify-center gap-2 w-full py-3.5 text-center text-xs sm:text-sm font-bold rounded-xl active:scale-95 transition-all ${
+                  billingCycle !== 'lifetime'
+                    ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white hover:from-blue-500 hover:to-indigo-500 shadow-lg shadow-blue-500/30'
+                    : 'bg-slate-800 text-slate-200 hover:bg-slate-700 hover:text-white'
+                }`}
               >
-                {billingCycle === 'annual' ? 'Subscribe Annual ($19/yr)' : 'Subscribe Monthly ($9/mo)'}
+                <span>
+                  {billingCycle === 'annual' ? 'Subscribe Annual ($19/yr)' : 'Subscribe Monthly ($9/mo)'}
+                </span>
+                {billingCycle !== 'lifetime' && (
+                  <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
+                )}
               </a>
             </div>
           </div>

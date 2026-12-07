@@ -32,8 +32,9 @@ jobs:
           VITE_DODO_CHECKOUT_LIFETIME: ${{ secrets.VITE_DODO_CHECKOUT_LIFETIME }}
         run: pnpm release:check
 
-      - name: Upload Chrome & Edge Store Zips to GitHub Release
+      - name: Upload Chrome, Edge Store Zips & Checksums to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           files: |
             apps/extension/.output/*.zip
+            apps/extension/.output/SHA256SUMS.txt

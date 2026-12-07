@@ -92,14 +92,32 @@ describe('Week 4 Pro Modules & Licensing (W4-01, W4-02, W4-04, W4-05)', () => {
     const proEnt = getEntitlements(activePro, now);
     expect(proEnt.isPro).toBe(true);
     expect(proEnt.canExportStyledPdf).toBe(true);
+    expect(proEnt.canUsePremiumPdfThemes).toBe(true);
     expect(proEnt.canUseCodeExtractorZip).toBe(true);
     expect(proEnt.canUseContextHandoff).toBe(true);
+    expect(proEnt.canUseBulkExport).toBe(true);
+    expect(proEnt.canUseDirectFolderSync).toBe(true);
+    expect(proEnt.canPushToNotion).toBe(true);
+    expect(proEnt.canUseByokAiTag).toBe(true);
+    expect(proEnt.canUseCrossModelDiff).toBe(true);
+    expect(proEnt.maxPrompts).toBe(Number.POSITIVE_INFINITY);
 
     const expiredEnt = getEntitlements(expiredPro, now);
     expect(expiredEnt.isPro).toBe(false);
-    expect(expiredEnt.maxFolders).toBe(3);
-    expect(expiredEnt.maxUniqueTags).toBe(10);
-    expect(expiredEnt.canExportStyledPdf).toBe(false);
+    expect(expiredEnt.maxFolders).toBe(Number.POSITIVE_INFINITY);
+    expect(expiredEnt.maxUniqueTags).toBe(Number.POSITIVE_INFINITY);
+    expect(expiredEnt.maxPrompts).toBe(Number.POSITIVE_INFINITY);
+    expect(expiredEnt.maxMcpSnapshotConversations).toBe(3);
+    expect(expiredEnt.dailyPdfLimit).toBe(2);
+    expect(expiredEnt.canUsePremiumPdfThemes).toBe(false);
+    expect(expiredEnt.canExportStyledPdf).toBe(true);
+    expect(expiredEnt.canExportDocx).toBe(false);
+    expect(getEntitlements(expiredPro, now, 0).canExportStyledPdf).toBe(false);
+    expect(expiredEnt.canUseBulkExport).toBe(false);
+    expect(expiredEnt.canUseDirectFolderSync).toBe(false);
+    expect(expiredEnt.canPushToNotion).toBe(false);
+    expect(expiredEnt.canUseByokAiTag).toBe(true);
+    expect(expiredEnt.canUseCrossModelDiff).toBe(false);
   });
 
   it('wires Dodo checkout URLs and renders $19/yr, $9/mo, and $39 lifetime pricing in SettingsModal', () => {
@@ -118,12 +136,13 @@ describe('Week 4 Pro Modules & Licensing (W4-01, W4-02, W4-04, W4-05)', () => {
       }),
     );
 
+    const escapeAttr = (url: string) => url.replace(/&/g, '&amp;');
     expect(html).toContain('Lifetime Pro (Early Bird) — $39 once');
     expect(html).toContain('$9 / mo');
     expect(html).toContain('$19 / yr');
     expect(html).not.toContain('$69');
-    expect(html).toContain(`href="${DODO_CONFIG.checkoutLifetime}"`);
-    expect(html).toContain(`href="${DODO_CONFIG.checkoutMonthly}"`);
-    expect(html).toContain(`href="${DODO_CONFIG.checkoutAnnual}"`);
+    expect(html).toContain(`href="${escapeAttr(DODO_CONFIG.checkoutLifetime)}"`);
+    expect(html).toContain(`href="${escapeAttr(DODO_CONFIG.checkoutMonthly)}"`);
+    expect(html).toContain(`href="${escapeAttr(DODO_CONFIG.checkoutAnnual)}"`);
   });
 });

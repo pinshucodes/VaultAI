@@ -7,7 +7,12 @@ import {
   type PdfPrintJob,
   type PdfTheme,
 } from '@/core/exporters/print-job';
-import type { Conversation } from '@/core/schema/conversation';
+import {
+  DEFAULT_LICENSE_STATE,
+  getCachedLicenseState,
+} from '@/core/licensing/dodo';
+import { getEntitlements } from '@/core/licensing/entitlements';
+import type { Conversation, LicenseState } from '@/core/schema/conversation';
 import { redactConversation } from '@/core/security/redactor';
 import { sanitizeHttpUrl } from '@/core/security/sanitize';
 import { getConversationById } from '@/core/storage/db';
@@ -34,103 +39,243 @@ function renderKatexSafe(tex: string, displayMode: boolean): string {
   }
 }
 
+function formatInlineMarkdown(escapedRaw: string): string {
+  const inlineNonce = Math.random().toString(36).slice(2, 10);
+  const inlineStash: string[] = [];
+  const stashInline = (html: string) => {
+    const token = `@@INL_${inlineNonce}_${inlineStash.length}@@`;
+    inlineStash.push(html);
+    return token;
+  };
+
+  let out = escapedRaw.replace(/`([^`]+)`/g, (_m, code: string) =>
+    stashInline(`<code>${code}</code>`),
+  );
+
+  out = out.replace(
+    /\[([^\]]+)\]\((https?:\/\/(?:[^\s()]+|\([^\s()]*\))+)\)/g,
+    (_m, label: string, url: string) => {
+      const safe = escapeHtml(sanitizeHttpUrl(url.replace(/&amp;/g, '&')));
+      return stashInline(`<a href="${safe}" target="_blank" rel="noopener noreferrer">${label}</a>`);
+    },
+  );
+
+  out = out
+    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/\*([^*]+)\*/g, '<em>$1</em>');
+
+  inlineStash.forEach((html, idx) => {
+    out = out.replace(`@@INL_${inlineNonce}_${idx}@@`, () => html);
+  });
+  return out;
+}
+
 export function renderMarkdownWithKatex(md: string): string {
   const nonce = Math.random().toString(36).slice(2, 10);
   const placeholders: string[] = [];
-  const stash = (html: string) => {
-    const token = `@@VAULT_${nonce}_${placeholders.length}@@`;
+  const stashBlock = (html: string) => {
+    const token = `@@VAULT_BLK_${nonce}_${placeholders.length}@@`;
+    placeholders.push(html);
+    return token;
+  };
+  const stashText = (html: string) => {
+    const token = `@@VAULT_TXT_${nonce}_${placeholders.length}@@`;
     placeholders.push(html);
     return token;
   };
 
-  let working = md.replace(
-    /```([a-z0-9_+#.-]*)\n([\s\S]*?)```/gi,
-    (_m, lang: string, code: string) =>
-      stash(
+  // Normalize CRLF and stash 3+ backtick code fences first
+  let working = md.replace(/\r\n/g, '\n').replace(
+    /^(`{3,})([a-z0-9_+#.-]*)[^\n`]*\n([\s\S]*?)^\1[ \t]*$/gim,
+    (_m, _fence: string, lang: string, code: string) =>
+      stashBlock(
         `<pre><code data-lang="${escapeHtml(lang)}">${escapeHtml(code.trimEnd())}</code></pre>`,
       ),
   );
 
+  // Stash inline code spans BEFORE math extraction so `$VAR` inside backticks is never parsed as KaTeX
+  working = working.replace(/`([^`\n]+)`/g, (_m, code: string) =>
+    stashText(`<code>${escapeHtml(code)}</code>`),
+  );
+
   working = working.replace(/\$\$([\s\S]+?)\$\$/g, (_m, tex: string) =>
-    stash(`<div class="math-block">${renderKatexSafe(tex, true)}</div>`),
+    `\n\n${stashBlock(`<div class="math-block">${renderKatexSafe(tex, true)}</div>`)}\n\n`,
   );
 
-  working = working.replace(/(?<!\$)\$([^\n$]+?)\$(?!\$)/g, (_m, tex: string) =>
-    stash(renderKatexSafe(tex, false)),
+  working = working.replace(
+    /(?<!\\|\$)\$(?!\s)([^\n$]*?\S)\$(?!\$|[0-9])/g,
+    (_m, tex: string) => stashText(renderKatexSafe(tex, false)),
   );
 
-  const tokenRegex = new RegExp(`^@@VAULT_${nonce}_\\d+@@$`);
+  const tokenRegex = new RegExp(`^@@VAULT_BLK_${nonce}_\\d+@@$`);
+  const allTokenRegex = new RegExp(`@@VAULT_(?:BLK|TXT)_${nonce}_(\\d+)@@`, 'g');
+  const rawLines = working.split('\n');
+  const htmlBlocks: string[] = [];
 
-  const blocks = working.split(/\n{2,}/).map((block) => {
-    const trimmed = block.trim();
-    if (!trimmed) return '';
-    if (tokenRegex.test(trimmed)) return trimmed;
+  const isTableSep = (s: string) => /^\|?[\s:-]+\|[\s|:-]+$/.test(s.trim());
+  const isUl = (s: string) => /^\s*[-*]\s+/.test(s);
+  const isOl = (s: string) => /^\s*\d+\.\s+/.test(s);
+  const isQuote = (s: string) => /^\s*>/.test(s);
+  const isHeading = (s: string) => /^#{1,6}\s+/.test(s.trim());
+  const isHr = (s: string) => /^(-{3,}|\*{3,})$/.test(s.trim());
 
-    const lines = trimmed.split('\n');
-    if (
-      lines.length >= 2 &&
-      lines[0]?.includes('|') &&
-      /^\|?[\s:-]+\|[\s|:-]+$/.test(lines[1]?.trim() ?? '')
-    ) {
-      const parseRow = (line: string) =>
-        line
+  let i = 0;
+  while (i < rawLines.length) {
+    const line = rawLines[i] ?? '';
+    const trimmed = line.trim();
+
+    if (!trimmed) {
+      i += 1;
+      continue;
+    }
+
+    if (tokenRegex.test(trimmed)) {
+      htmlBlocks.push(trimmed);
+      i += 1;
+      continue;
+    }
+
+    if (isHr(trimmed)) {
+      htmlBlocks.push('<hr/>');
+      i += 1;
+      continue;
+    }
+
+    const headingMatch = trimmed.match(/^(#{1,6})\s+(.*)$/);
+    if (headingMatch) {
+      const level = headingMatch[1]!.length;
+      htmlBlocks.push(
+        `<h${level}>${formatInlineMarkdown(escapeHtml(headingMatch[2] ?? ''))}</h${level}>`,
+      );
+      i += 1;
+      continue;
+    }
+
+    if (line.includes('|') && i + 1 < rawLines.length && isTableSep(rawLines[i + 1] ?? '')) {
+      const parseRow = (rowLine: string) =>
+        rowLine
           .trim()
           .replace(/^\||\|$/g, '')
           .split('|')
-          .map((c) => escapeHtml(c.trim()));
-      const headerCells = parseRow(lines[0]);
-      const bodyRows = lines.slice(2).map(parseRow);
-      return `<table><thead><tr>${headerCells.map((c) => `<th>${c}</th>`).join('')}</tr></thead><tbody>${bodyRows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+          .map((c) => formatInlineMarkdown(escapeHtml(c.trim())));
+      const headerCells = parseRow(line);
+      i += 2;
+      const bodyRows: string[][] = [];
+      while (i < rawLines.length && (rawLines[i] ?? '').includes('|') && (rawLines[i] ?? '').trim() !== '') {
+        bodyRows.push(parseRow(rawLines[i] ?? ''));
+        i += 1;
+      }
+      htmlBlocks.push(
+        `<table><thead><tr>${headerCells.map((c) => `<th>${c}</th>`).join('')}</tr></thead><tbody>${bodyRows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table>`,
+      );
+      continue;
     }
 
-    if (trimmed.startsWith('### ')) return `<h3>${escapeHtml(trimmed.slice(4))}</h3>`;
-    if (trimmed.startsWith('## ')) return `<h2>${escapeHtml(trimmed.slice(3))}</h2>`;
-    if (trimmed.startsWith('# ')) return `<h1>${escapeHtml(trimmed.slice(2))}</h1>`;
-    if (trimmed.startsWith('> ')) {
-      const quoteBody = lines
-        .map((l) => escapeHtml(l.replace(/^>\s?/, '')))
-        .join('<br/>');
-      return `<blockquote>${quoteBody}</blockquote>`;
+    if (isUl(line)) {
+      const items: string[] = [];
+      while (i < rawLines.length && isUl(rawLines[i] ?? '')) {
+        const text = (rawLines[i] ?? '').trim().replace(/^[-*]\s+/, '');
+        items.push(`<li>${formatInlineMarkdown(escapeHtml(text))}</li>`);
+        i += 1;
+      }
+      htmlBlocks.push(`<ul>${items.join('')}</ul>`);
+      continue;
     }
 
-    const inlineFormatted = escapeHtml(trimmed)
-      .replace(/`([^`]+)`/g, '<code>$1</code>')
-      .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-      .replace(/\*([^*]+)\*/g, '<em>$1</em>')
-      .replace(/\n/g, '<br/>');
-    return `<p>${inlineFormatted}</p>`;
-  });
+    if (isOl(line)) {
+      const items: string[] = [];
+      while (i < rawLines.length && isOl(rawLines[i] ?? '')) {
+        const text = (rawLines[i] ?? '').trim().replace(/^\d+\.\s+/, '');
+        items.push(`<li>${formatInlineMarkdown(escapeHtml(text))}</li>`);
+        i += 1;
+      }
+      htmlBlocks.push(`<ol>${items.join('')}</ol>`);
+      continue;
+    }
 
-  let html = blocks.filter(Boolean).join('\n');
-  placeholders.forEach((content, idx) => {
-    html = html.replace(`@@VAULT_${nonce}_${idx}@@`, () => content);
-  });
-  return html;
+    if (isQuote(line)) {
+      const qLines: string[] = [];
+      while (i < rawLines.length && isQuote(rawLines[i] ?? '')) {
+        qLines.push(formatInlineMarkdown(escapeHtml((rawLines[i] ?? '').trim().replace(/^>\s?/, ''))));
+        i += 1;
+      }
+      htmlBlocks.push(`<blockquote>${qLines.join('<br/>')}</blockquote>`);
+      continue;
+    }
+
+    const pLines: string[] = [];
+    while (i < rawLines.length) {
+      const cur = rawLines[i] ?? '';
+      const curTrim = cur.trim();
+      if (
+        !curTrim ||
+        tokenRegex.test(curTrim) ||
+        isHr(curTrim) ||
+        isHeading(curTrim) ||
+        isUl(cur) ||
+        isOl(cur) ||
+        isQuote(cur) ||
+        (cur.includes('|') && i + 1 < rawLines.length && isTableSep(rawLines[i + 1] ?? ''))
+      ) {
+        break;
+      }
+      pLines.push(formatInlineMarkdown(escapeHtml(curTrim)));
+      i += 1;
+    }
+    if (pLines.length > 0) {
+      htmlBlocks.push(`<p>${pLines.join('<br/>')}</p>`);
+    }
+  }
+
+  const html = htmlBlocks.filter(Boolean).join('\n');
+  return html.replace(allTokenRegex, (_m, idx: string) => placeholders[Number(idx)] ?? '');
 }
 
 export function PrintView() {
+  const [isLoading, setIsLoading] = useState(true);
   const [job, setJob] = useState<PdfPrintJob | null>(null);
   const [conversation, setConversation] = useState<Conversation | null>(null);
+  const [license, setLicense] = useState<LicenseState>(DEFAULT_LICENSE_STATE);
   const [theme, setTheme] = useState<PdfTheme>('minimal');
   const [pageSize, setPageSize] = useState<PdfPageSize>('A4');
   const [includeToc, setIncludeToc] = useState(true);
   const [pageBreakPerPrompt, setPageBreakPerPrompt] = useState(false);
 
+  const entitlements = useMemo(() => getEntitlements(license), [license]);
+
   useEffect(() => {
     void (async () => {
-      const activeJob = await loadPrintJob();
-      if (!activeJob) return;
-      setJob(activeJob);
-      setTheme(activeJob.theme);
-      setPageSize(activeJob.pageSize);
-      setIncludeToc(activeJob.includeToc);
-      setPageBreakPerPrompt(activeJob.pageBreakPerPrompt);
+      try {
+        const [activeJob, cachedLicense] = await Promise.all([
+          loadPrintJob(),
+          getCachedLicenseState(),
+        ]);
+        setLicense(cachedLicense);
+        const currentEnt = getEntitlements(cachedLicense);
+        if (!activeJob) return;
+        setJob(activeJob);
+        const requestedTheme: PdfTheme =
+          activeJob.theme === 'academic' || activeJob.theme === 'dark-dev'
+            ? activeJob.theme
+            : 'minimal';
+        const safeTheme: PdfTheme = currentEnt.canUsePremiumPdfThemes
+          ? requestedTheme
+          : 'minimal';
+        const safePageSize: PdfPageSize =
+          activeJob.pageSize === 'Letter' ? 'Letter' : 'A4';
+        setTheme(safeTheme);
+        setPageSize(safePageSize);
+        setIncludeToc(Boolean(activeJob.includeToc));
+        setPageBreakPerPrompt(Boolean(activeJob.pageBreakPerPrompt));
 
-      const conv = await getConversationById(activeJob.conversationId);
-      if (conv) {
-        const finalConv = activeJob.redactSecrets ? redactConversation(conv).conversation : conv;
-        setConversation(finalConv);
-        document.title = `${finalConv.title} — VaultAI PDF`;
+        const conv = await getConversationById(activeJob.conversationId);
+        if (conv) {
+          const finalConv = activeJob.redactSecrets ? redactConversation(conv).conversation : conv;
+          setConversation(finalConv);
+          document.title = `${finalConv.title} — VaultAI PDF`;
+        }
+      } finally {
+        setIsLoading(false);
       }
     })();
   }, []);
@@ -147,6 +292,14 @@ export function PrintView() {
         .filter((item) => item.msg.role === 'user'),
     [messages],
   );
+
+  if (isLoading) {
+    return (
+      <div style={{ padding: 40, fontFamily: 'sans-serif' }}>
+        <h2>Loading VaultAI Print Studio…</h2>
+      </div>
+    );
+  }
 
   if (!conversation) {
     return (
@@ -169,12 +322,23 @@ export function PrintView() {
           <label>
             Theme:{' '}
             <select
-              value={theme}
-              onChange={(e) => setTheme(e.target.value as PdfTheme)}
+              value={entitlements.canUsePremiumPdfThemes ? theme : 'minimal'}
+              onChange={(e) => {
+                const next = e.target.value as PdfTheme;
+                if (next !== 'minimal' && !entitlements.canUsePremiumPdfThemes) {
+                  setTheme('minimal');
+                  return;
+                }
+                setTheme(next);
+              }}
             >
               <option value="minimal">Minimal</option>
-              <option value="academic">Academic</option>
-              <option value="dark-dev">Dark Dev</option>
+              <option value="academic" disabled={!entitlements.canUsePremiumPdfThemes}>
+                Academic{!entitlements.canUsePremiumPdfThemes ? ' (Pro)' : ''}
+              </option>
+              <option value="dark-dev" disabled={!entitlements.canUsePremiumPdfThemes}>
+                Dark Dev{!entitlements.canUsePremiumPdfThemes ? ' (Pro)' : ''}
+              </option>
             </select>
           </label>
           <label>
@@ -262,7 +426,7 @@ export function PrintView() {
           </section>
         ))}
 
-        {job?.includeWatermark !== false && (
+        {(!entitlements.canRemoveWatermark || job?.includeWatermark !== false) && (
           <footer className="doc-footer">Exported with VaultAI</footer>
         )}
       </article>

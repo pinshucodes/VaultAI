@@ -6,6 +6,9 @@ export type SupportedV1Platform = 'chatgpt' | 'claude' | 'gemini' | 'deepseek' |
 export const DEFAULT_SELECTOR_MAP: Record<SupportedV1Platform, PlatformSelectors> = {
   chatgpt: {
     turnContainer: [
+      '[data-virtualized-turn]',
+      '[data-turn-key]',
+      '[data-content-search-turn-key]',
       'section[aria-label="Conversation"] article',
       'section[aria-label="Conversation"] [data-message-author-role]',
       'section[aria-label="Conversation"] li[data-message-role]',
@@ -20,6 +23,10 @@ export const DEFAULT_SELECTOR_MAP: Record<SupportedV1Platform, PlatformSelectors
       'div[class*="react-scroll-to-bottom"] > div > div',
     ],
     userTurn: [
+      '[data-chatgpt-search-unit-key$=":user"]',
+      '[data-content-search-unit-key$=":user"]',
+      '[data-user-message-bubble="true"]',
+      '.group\\/user-message',
       '[data-message-role="user"]',
       'li[data-message-role="user"]',
       '[data-message-author-role="user"]',
@@ -29,6 +36,12 @@ export const DEFAULT_SELECTOR_MAP: Record<SupportedV1Platform, PlatformSelectors
       'div[data-message-author-role="user"]',
     ],
     assistantTurn: [
+      '[data-chatgpt-assistant-response]',
+      '[data-final-response]',
+      '[data-chatgpt-search-unit-key$=":assistant"]',
+      '[data-content-search-unit-key$=":assistant"]',
+      '[data-response-body]',
+      '[data-markdown-text-style="assistant-message"]',
       '[data-message-role="assistant"]',
       'li[data-message-role="assistant"]',
       '[data-message-author-role="assistant"]',
@@ -39,6 +52,11 @@ export const DEFAULT_SELECTOR_MAP: Record<SupportedV1Platform, PlatformSelectors
       '[class*="markdown"]',
     ],
     messageBody: [
+      '[data-response-body]',
+      '[data-markdown-text-style="assistant-message"]',
+      '[data-user-message-bubble="true"] .text-size-chat.whitespace-pre-wrap',
+      '[data-user-message-bubble="true"]',
+      '.text-size-chat.whitespace-pre-wrap',
       '.markdown',
       '.prose',
       '[class*="markdown"]',
@@ -49,9 +67,12 @@ export const DEFAULT_SELECTOR_MAP: Record<SupportedV1Platform, PlatformSelectors
       '[data-message-author-role]',
     ],
     title: [
-      'h1',
+      'header div.text-conversation-title.truncate',
+      'div.text-conversation-title.truncate',
       'nav a[aria-current="page"]',
+      '[data-testid="chat-title"]',
       'header h1',
+      'h1',
       'title',
     ],
     modelBadge: [
@@ -63,6 +84,14 @@ export const DEFAULT_SELECTOR_MAP: Record<SupportedV1Platform, PlatformSelectors
   },
   claude: {
     turnContainer: [
+      'article[role="article"][data-transcript-row="true"]',
+      '[data-transcript-row="true"]',
+      '[data-cds="UserMessage"]',
+      '[data-cds="AssistantMessage"]',
+      'article[data-perf-row="human"]',
+      'article[data-perf-row="assistant"]',
+      '[data-perf-row="human"]',
+      '[data-perf-row="assistant"]',
       '[data-test-render-count]',
       'div.group',
       'div[class*="conversation-turn"]',
@@ -77,6 +106,9 @@ export const DEFAULT_SELECTOR_MAP: Record<SupportedV1Platform, PlatformSelectors
       '.prose',
     ],
     userTurn: [
+      '[data-cds="UserMessage"]',
+      'article[data-perf-row="human"]',
+      '[data-perf-row="human"]',
       '[data-testid="user-message"]',
       '[data-testid*="user"]',
       'div.font-user-message',
@@ -84,6 +116,12 @@ export const DEFAULT_SELECTOR_MAP: Record<SupportedV1Platform, PlatformSelectors
       '[class*="user-message"]',
     ],
     assistantTurn: [
+      '[data-cds="AssistantMessage"]',
+      'article[data-perf-row="assistant"]',
+      '[data-perf-row="assistant"]',
+      '[data-testid="assistant-message"]',
+      '[data-cds="Prose"].prose',
+      'div.standard-markdown[data-alluvium="true"]',
       '.font-claude-message',
       'div.font-claude-message',
       'div[class*="font-claude"]',
@@ -96,6 +134,11 @@ export const DEFAULT_SELECTOR_MAP: Record<SupportedV1Platform, PlatformSelectors
       'div[class*="font-tiempos"]',
     ],
     messageBody: [
+      'div.standard-markdown[data-alluvium="true"]',
+      '[data-cds="Prose"].prose',
+      '[data-cds="AssistantMessage"]',
+      '[data-testid="assistant-message"]',
+      '[data-cds="UserMessage"]',
       '.standard-markdown',
       '.font-claude-message',
       'div[class*="font-claude"]',
@@ -107,6 +150,7 @@ export const DEFAULT_SELECTOR_MAP: Record<SupportedV1Platform, PlatformSelectors
       '.grid-cols-1',
     ],
     title: [
+      '[role="toolbar"][aria-label="Page tools"] button[data-cds="Button"][data-action="name"][aria-label$=", rename session"] > span[dir="auto"]',
       '[data-testid="chat-title-button"]',
       'button[data-testid="chat-title-button"]',
       'header h1',
@@ -226,6 +270,21 @@ export const DEFAULT_SELECTOR_MAP: Record<SupportedV1Platform, PlatformSelectors
   },
 };
 
+export function prependUniqueSelectors(
+  incoming?: string[],
+  fallback: string[] = [],
+): string[] {
+  const merged: string[] = [];
+  const seen = new Set<string>();
+  for (const sel of [...(incoming ?? []), ...fallback]) {
+    const trimmed = typeof sel === 'string' ? sel.trim() : '';
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    merged.push(trimmed);
+  }
+  return merged;
+}
+
 export function resolveSelectors(
   platform: SupportedV1Platform,
   overrides?: Partial<PlatformSelectors>,
@@ -234,36 +293,58 @@ export function resolveSelectors(
   if (!overrides) return base;
 
   return {
-    turnContainer: overrides.turnContainer?.length
-      ? overrides.turnContainer
-      : base.turnContainer,
-    userTurn: overrides.userTurn?.length ? overrides.userTurn : base.userTurn,
-    assistantTurn: overrides.assistantTurn?.length
-      ? overrides.assistantTurn
-      : base.assistantTurn,
-    messageBody: overrides.messageBody?.length
-      ? overrides.messageBody
-      : base.messageBody,
-    title: overrides.title?.length ? overrides.title : base.title,
-    modelBadge: overrides.modelBadge?.length
-      ? overrides.modelBadge
-      : base.modelBadge,
+    turnContainer: prependUniqueSelectors(overrides.turnContainer, base.turnContainer),
+    userTurn: prependUniqueSelectors(overrides.userTurn, base.userTurn),
+    assistantTurn: prependUniqueSelectors(overrides.assistantTurn, base.assistantTurn),
+    messageBody: prependUniqueSelectors(overrides.messageBody, base.messageBody),
+    title: prependUniqueSelectors(overrides.title, base.title),
+    modelBadge: prependUniqueSelectors(overrides.modelBadge, base.modelBadge),
   };
 }
 
 export function mergeRemoteSelectorMap(
   base: SelectorMap,
-  remote: SelectorMap | null | undefined,
+  remote: Partial<Record<PlatformId, Partial<PlatformSelectors>>> | null | undefined,
 ): SelectorMap {
   if (!remote) return base;
   const merged: SelectorMap = { ...base };
   for (const key of Object.keys(remote) as PlatformId[]) {
     const incoming = remote[key];
     if (!incoming) continue;
+    const prev = base[key];
     merged[key] = {
-      ...(base[key] ?? incoming),
-      ...incoming,
+      turnContainer: prependUniqueSelectors(incoming.turnContainer, prev?.turnContainer ?? []),
+      userTurn: prependUniqueSelectors(incoming.userTurn, prev?.userTurn ?? []),
+      assistantTurn: prependUniqueSelectors(incoming.assistantTurn, prev?.assistantTurn ?? []),
+      messageBody: prependUniqueSelectors(incoming.messageBody, prev?.messageBody ?? []),
+      title: prependUniqueSelectors(incoming.title, prev?.title ?? []),
+      modelBadge: prependUniqueSelectors(incoming.modelBadge, prev?.modelBadge ?? []),
     };
   }
   return merged;
+}
+
+export function extractPriorityTurnOverrides(
+  overrideTurnSelectors: string[] | undefined,
+  defaultTurnSelectors: string[],
+  knownTurnSelectors: ReadonlySet<string> = new Set(defaultTurnSelectors),
+): string[] {
+  if (!overrideTurnSelectors || overrideTurnSelectors.length === 0) return [];
+  const defaultFirst = defaultTurnSelectors[0];
+  const firstDefaultIdx = defaultFirst
+    ? overrideTurnSelectors.indexOf(defaultFirst)
+    : -1;
+  if (firstDefaultIdx > 0) {
+    return overrideTurnSelectors.slice(0, firstDefaultIdx);
+  }
+  const customSelectors = overrideTurnSelectors.filter(
+    (s) => !knownTurnSelectors.has(s),
+  );
+  if (customSelectors.length > 0) {
+    return customSelectors;
+  }
+  if (overrideTurnSelectors.length < defaultTurnSelectors.length) {
+    return overrideTurnSelectors;
+  }
+  return [];
 }

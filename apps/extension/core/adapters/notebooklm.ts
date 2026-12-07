@@ -2,15 +2,19 @@ import type { CapturedConversationInput, Message } from '../schema/conversation'
 import {
   deduplicateTurnContainers,
   elementToMarkdown,
+  extractCanonicalExternalId,
   extractCodeBlocks,
   extractStructuralFallback,
+  filterNonChromeTurns,
   queryFirst,
+  resolveTitle,
+  safeMatches,
+  safeQuerySelectorAll,
 } from './dom-utils';
 import { resolveSelectors } from './selectors';
 import type { ConversationMetadata, PlatformAdapter, PlatformSelectors } from './types';
 
 const NOTEBOOKLM_URL_PATTERN = /^https:\/\/notebooklm\.google\.com(?:\/|$)/i;
-const NOTEBOOKLM_ID_PATTERN = /\/(?:notebook|share)\/([a-zA-Z0-9_-]+)/;
 
 export class NotebookLMAdapter implements PlatformAdapter {
   readonly platform = 'notebooklm' as const;
@@ -19,26 +23,35 @@ export class NotebookLMAdapter implements PlatformAdapter {
     return NOTEBOOKLM_URL_PATTERN.test(url);
   }
 
-  detectConversation(doc: Document, url: string): boolean {
+  detectConversation(
+    doc: Document,
+    url: string,
+    overrides?: Partial<PlatformSelectors>,
+  ): boolean {
     if (!this.matchesUrl(url)) return false;
-    const selectors = resolveSelectors('notebooklm');
-    const combined = [
-      ...selectors.userTurn,
-      ...selectors.assistantTurn,
-      ...selectors.turnContainer,
-    ].join(', ');
-    return doc.querySelectorAll(combined).length > 0;
+    const selectors = resolveSelectors('notebooklm', overrides);
+    return (
+      safeQuerySelectorAll(doc, [
+        ...selectors.userTurn,
+        ...selectors.assistantTurn,
+        ...selectors.turnContainer,
+      ]).length > 0
+    );
   }
 
-  getMetadata(doc: Document, url: string): ConversationMetadata {
-    const selectors = resolveSelectors('notebooklm');
-    const cleanUrl = url.replace(/[?#].*$/, '').replace(/\/+$/, '');
-    const idMatch = url.match(NOTEBOOKLM_ID_PATTERN);
-    const externalId = idMatch?.[1] ?? `notebooklm_${encodeURIComponent(cleanUrl)}`;
-    const rawTitle =
-      queryFirst(doc, selectors.title)?.textContent?.trim() ??
-      doc.title.replace(/\s*[-|]\s*NotebookLM$/i, '').trim() ??
-      'Untitled NotebookLM Note';
+  getMetadata(
+    doc: Document,
+    url: string,
+    overrides?: Partial<PlatformSelectors>,
+  ): ConversationMetadata {
+    const selectors = resolveSelectors('notebooklm', overrides);
+    const externalId = extractCanonicalExternalId(this.platform, url);
+    const rawTitle = resolveTitle(
+      doc,
+      selectors.title,
+      /\s*[-|]\s*NotebookLM$/i,
+      'Untitled NotebookLM Note',
+    );
 
     const modelText =
       queryFirst(doc, selectors.modelBadge)?.textContent?.trim() ?? 'Gemini (NotebookLM)';
@@ -46,7 +59,7 @@ export class NotebookLMAdapter implements PlatformAdapter {
     return {
       externalId,
       url,
-      title: rawTitle || 'Untitled NotebookLM Note',
+      title: rawTitle,
       model: modelText,
     };
   }
@@ -56,12 +69,14 @@ export class NotebookLMAdapter implements PlatformAdapter {
     overrides?: Partial<PlatformSelectors>,
   ): Message[] {
     const selectors = resolveSelectors('notebooklm', overrides);
-    const userSel = selectors.userTurn.join(', ');
-    const assistantSel = selectors.assistantTurn.join(', ');
 
-    let nodes = Array.from(doc.querySelectorAll(`${userSel}, ${assistantSel}`));
+    let nodes = filterNonChromeTurns(
+      safeQuerySelectorAll(doc, [...selectors.userTurn, ...selectors.assistantTurn]),
+    );
     if (nodes.length === 0) {
-      nodes = Array.from(doc.querySelectorAll(selectors.turnContainer.join(', ')));
+      nodes = filterNonChromeTurns(
+        safeQuerySelectorAll(doc, selectors.turnContainer),
+      );
     }
     nodes = deduplicateTurnContainers(nodes);
 
@@ -69,10 +84,10 @@ export class NotebookLMAdapter implements PlatformAdapter {
     const messages: Message[] = [];
 
     nodes.forEach((node) => {
-      const isAssistant = node.matches(assistantSel);
+      const isAssistant = safeMatches(node, selectors.assistantTurn);
       const isUser =
         !isAssistant &&
-        (node.matches(userSel) || queryFirst(node, selectors.userTurn) !== null);
+        (safeMatches(node, selectors.userTurn) || queryFirst(node, selectors.userTurn) !== null);
       const role = isUser
         ? 'user'
         : isAssistant
@@ -81,7 +96,10 @@ export class NotebookLMAdapter implements PlatformAdapter {
             ? 'user'
             : 'assistant';
       const bodyNode = queryFirst(node, selectors.messageBody) ?? node;
-      const contentMarkdown = elementToMarkdown(bodyNode);
+      let contentMarkdown = elementToMarkdown(bodyNode);
+      if (!contentMarkdown && bodyNode !== node) {
+        contentMarkdown = elementToMarkdown(node);
+      }
       if (!contentMarkdown) return;
 
       messages.push({
@@ -105,7 +123,7 @@ export class NotebookLMAdapter implements PlatformAdapter {
     url: string,
     overrides?: Partial<PlatformSelectors>,
   ): CapturedConversationInput {
-    const metadata = this.getMetadata(doc, url);
+    const metadata = this.getMetadata(doc, url, overrides);
     const messages = this.extractMessages(doc, overrides);
 
     return {

@@ -16,6 +16,7 @@ import {
   FileText,
   Archive,
 } from 'lucide-react';
+import { openInstallExtensionModal } from './InstallExtensionModal';
 
 const SUPPORTED_PLATFORMS = [
   {
@@ -85,7 +86,7 @@ export default function Hero() {
             <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
             <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
           </span>
-          <span className="font-semibold text-white">v1.2 Released</span>
+          <span className="font-semibold text-white">v1.0 Launch Ready</span>
           <span className="text-slate-500 hidden sm:inline">•</span>
           <span className="text-slate-400 hidden sm:inline">Zero Cloud Relay</span>
           <span className="text-slate-500">•</span>
@@ -102,18 +103,19 @@ export default function Hero() {
 
         {/* Hero Subtitle */}
         <p className="mt-6 text-sm sm:text-lg md:text-xl text-slate-300 max-w-2xl mx-auto leading-relaxed px-2">
-          Capture chats across <strong className="text-white font-semibold">ChatGPT, Claude, Gemini &amp; DeepSeek</strong> in one click. Search everything offline in 50ms, strip secrets automatically, and export clean Obsidian Markdown, KaTeX PDFs, or code ZIPs.
+          Capture chats across <strong className="text-white font-semibold">ChatGPT, Claude, Gemini, DeepSeek, Perplexity, Grok &amp; NotebookLM</strong> in one click. Search everything offline in 50ms, strip secrets automatically, and export clean Obsidian Markdown, KaTeX PDFs, or code ZIPs.
         </p>
 
         {/* Hero Action Buttons */}
         <div className="mt-8 flex flex-col sm:flex-row items-center justify-center gap-3 sm:gap-4 px-2">
-          <a
-            href="#pricing"
+          <button
+            type="button"
+            onClick={openInstallExtensionModal}
             className="group relative inline-flex items-center justify-center gap-2.5 px-6 sm:px-8 py-3.5 sm:py-4 text-sm sm:text-base font-bold text-white bg-gradient-to-r from-blue-600 to-indigo-600 rounded-xl hover:from-blue-500 hover:to-indigo-500 shadow-xl shadow-blue-500/30 hover:shadow-blue-500/50 active:scale-95 transition-all w-full sm:w-auto"
           >
             <span>Get VaultAI for Chrome &amp; Edge</span>
             <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
-          </a>
+          </button>
 
           <a
             href="#live-demo"
@@ -145,7 +147,7 @@ export default function Hero() {
             <span className="p-1 rounded-lg bg-indigo-500/20 text-indigo-400">
               <Terminal className="w-3.5 h-3.5" />
             </span>
-            <span>npx vaultai-mcp ready</span>
+            <span>Local MCP stdio ready</span>
           </div>
 
           {/* Browser Window Mockup Frame */}
@@ -181,8 +183,8 @@ export default function Hero() {
             {/* Split View: Left (Web Chat) & Right (VaultAI Side Panel) */}
             <div className="grid grid-cols-1 md:grid-cols-12 min-h-[320px]">
               {/* Left Column: AI Conversation View (7 cols) */}
-              <div className="md:col-span-7 p-5 bg-[#060b17] border-b md:border-b-0 md:border-r border-slate-800 flex flex-col justify-between">
-                <div>
+              <div className="md:col-span-7 min-w-0 p-5 bg-[#060b17] border-b md:border-b-0 md:border-r border-slate-800 flex flex-col justify-between">
+                <div className="min-w-0">
                   <div className="flex items-center justify-between pb-3 border-b border-slate-800/80 mb-3 gap-2">
                     <div className="flex items-center gap-2 min-w-0 flex-1">
                       <span className="p-1 rounded-md bg-amber-500/10 text-amber-400 border border-amber-500/20 text-xs font-semibold shrink-0">
@@ -229,8 +231,8 @@ export default function Hero() {
               </div>
 
               {/* Right Column: VaultAI Side Panel (5 cols) */}
-              <div className="md:col-span-5 p-4 bg-[#0a1224] flex flex-col justify-between">
-                <div>
+              <div className="md:col-span-5 min-w-0 p-4 bg-[#0a1224] flex flex-col justify-between">
+                <div className="min-w-0">
                   <div className="flex items-center justify-between pb-2.5 border-b border-slate-800 mb-3">
                     <span className="text-xs font-bold text-white flex items-center gap-1.5">
                       <span className="w-2 h-2 rounded-full bg-blue-500"></span>
@@ -291,7 +293,7 @@ export default function Hero() {
                       <div className="space-y-1.5">
                         <div className="text-amber-400 font-bold">$ npx -y vaultai-mcp</div>
                         <div className="text-slate-400 text-[10px]">Exposed tools to Cursor:</div>
-                        <div className="text-blue-300">• search_vault(query)</div>
+                        <div className="text-blue-300">• list_threads / search_vault(query)</div>
                         <div className="text-blue-300">• get_thread(id)</div>
                         <div className="text-blue-300">• get_code_artifacts(id)</div>
                       </div>

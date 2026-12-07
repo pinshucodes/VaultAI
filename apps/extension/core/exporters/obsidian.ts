@@ -24,18 +24,21 @@ export function buildObsidianUri(
 
   const baseName = slugifyFilename(conversation.title, '').replace(/\.$/, '');
   const cleanPrefix = (options.folderPrefix ?? '')
-    .replace(/^\/+|\/+$/g, '')
-    .replace(/\.\./g, '');
+    .replace(/\\/g, '/')
+    .split('/')
+    .map((seg) => seg.trim())
+    .filter((seg) => seg.length > 0 && seg !== '.' && seg !== '..')
+    .join('/');
   const notePath = cleanPrefix ? `${cleanPrefix}/${baseName}` : baseName;
 
-  const params = new URLSearchParams();
+  const queryParts: string[] = [];
   if (options.vaultName?.trim()) {
-    params.set('vault', options.vaultName.trim());
+    queryParts.push(`vault=${encodeURIComponent(options.vaultName.trim())}`);
   }
-  params.set('file', notePath);
-  params.set('content', markdown);
+  queryParts.push(`file=${encodeURIComponent(notePath)}`);
+  queryParts.push(`content=${encodeURIComponent(markdown)}`);
 
-  const uri = `obsidian://new?${params.toString()}`;
+  const uri = `obsidian://new?${queryParts.join('&')}`;
   return {
     uri,
     filename: `${baseName}.md`,

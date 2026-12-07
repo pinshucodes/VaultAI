@@ -1,4 +1,9 @@
-import { elementToMarkdown, extractCodeBlocks, extractStructuralFallback } from '../adapters/dom-utils';
+import {
+  elementToMarkdown,
+  extractCanonicalExternalId,
+  extractCodeBlocks,
+  extractStructuralFallback,
+} from '../adapters/dom-utils';
 import type {
   CaptureActiveTabResponse,
   ErrorResponse,
@@ -8,22 +13,12 @@ import type { CapturedConversationInput, PlatformId } from '../schema/conversati
 
 const OVERLAY_HOST_ID = 'vaultai-manual-picker-host';
 
-export function extractManualExternalId(platform: PlatformId, href: string): string {
-  const cleanUrl = href.replace(/[?#].*$/, '').replace(/\/+$/, '');
-  const idPatterns: Record<PlatformId, RegExp> = {
-    chatgpt: /\/(?:c|uc|share)\/([a-zA-Z0-9_-]+)/,
-    claude: /\/(?:chat|share)\/([a-zA-Z0-9_-]+)/,
-    gemini: /\/(?:app|share)\/([a-zA-Z0-9_-]+)/,
-    deepseek: /\/(?:(?:a\/)?chat(?:\/s)?|share)\/([a-zA-Z0-9_-]+)/,
-    perplexity: /\/search\/([a-zA-Z0-9_-]+)/,
-    grok: /\/chat\/([a-zA-Z0-9_-]+)/,
-    notebooklm: /\/notebook\/([a-zA-Z0-9_-]+)/,
-  };
-  const match = cleanUrl.match(idPatterns[platform] ?? /^$/);
-  if (match?.[1]) {
-    return match[1];
-  }
-  return `manual_${encodeURIComponent(cleanUrl)}`;
+export function extractManualExternalId(
+  platform: PlatformId,
+  href: string,
+  doc?: Document | null,
+): string {
+  return extractCanonicalExternalId(platform, href, platform, doc);
 }
 
 /**
@@ -153,6 +148,8 @@ export function startManualContainerPicker(platform: PlatformId): void {
   const onClick = (event: MouseEvent) => {
     const path = event.composedPath();
     if (path.includes(cancelBtn) || event.target === cancelBtn) {
+      event.preventDefault();
+      event.stopPropagation();
       cleanup();
       return;
     }
@@ -168,7 +165,10 @@ export function startManualContainerPicker(platform: PlatformId): void {
     if (!target) return;
 
     const markdown = elementToMarkdown(target);
-    if (!markdown) return;
+    if (!markdown) {
+      showPickerToast('Selected element had no text to capture.', false);
+      return;
+    }
 
     const now = new Date().toISOString();
     const fallbackTurns = extractStructuralFallback(target);
@@ -187,7 +187,7 @@ export function startManualContainerPicker(platform: PlatformId): void {
 
     const payload: CapturedConversationInput = {
       platform,
-      externalId: extractManualExternalId(platform, window.location.href),
+      externalId: extractManualExternalId(platform, window.location.href, document),
       url: window.location.href,
       title: document.title || `Manual ${platform.toUpperCase()} Capture`,
       model: null,
@@ -196,15 +196,58 @@ export function startManualContainerPicker(platform: PlatformId): void {
       messages,
     };
 
+    if (!chrome.runtime?.id) {
+      showPickerToast('VaultAI extension updated — refresh tab and retry.', false);
+      return;
+    }
+
     chrome.runtime
       .sendMessage({
         type: 'UPSERT_CONVERSATION_DIRECT',
         payload,
       } satisfies VaultMessage)
+      .then((res) => {
+        const result = res as CaptureActiveTabResponse | ErrorResponse | undefined;
+        showPickerToast(
+          result?.ok
+            ? `Saved ${messages.length} turn(s) to VaultAI ✓`
+            : result?.error ?? 'Manual save failed.',
+          Boolean(result?.ok),
+        );
+      })
       .catch((err) => {
         console.warn('[VaultAI] Manual pick direct upsert encountered error:', err);
+        showPickerToast('VaultAI save failed — refresh tab and retry.', false);
       });
   };
+
+  function showPickerToast(message: string, ok: boolean): void {
+    document.getElementById('vaultai-manual-picker-toast')?.remove();
+    const toastHost = document.createElement('div');
+    toastHost.id = 'vaultai-manual-picker-toast';
+    toastHost.style.position = 'fixed';
+    toastHost.style.top = '16px';
+    toastHost.style.left = '50%';
+    toastHost.style.transform = 'translateX(-50%)';
+    toastHost.style.zIndex = '2147483646';
+    const toastShadow = toastHost.attachShadow({ mode: 'open' });
+    const pill = document.createElement('div');
+    pill.textContent = message;
+    pill.style.cssText = [
+      'font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif',
+      'font-size:12px',
+      'font-weight:600',
+      'padding:8px 16px',
+      'border-radius:9999px',
+      `background:${ok ? '#065f46' : '#881337'}`,
+      'color:#f8fafc',
+      `border:1px solid ${ok ? '#10b981' : '#f43f5e'}`,
+      'box-shadow:0 10px 25px rgba(0,0,0,0.35)',
+    ].join(';');
+    toastShadow.appendChild(pill);
+    document.documentElement.appendChild(toastHost);
+    setTimeout(() => toastHost.remove(), 2600);
+  }
 
   cancelBtn.addEventListener('click', cleanup);
   document.addEventListener('mousemove', onMouseMove, true);

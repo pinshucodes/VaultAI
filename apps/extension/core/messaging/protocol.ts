@@ -7,8 +7,10 @@ import type {
 export type VaultMessage =
   | { type: 'GET_ACTIVE_TAB_STATUS' }
   | { type: 'CAPTURE_ACTIVE_TAB' }
-  | { type: 'EXTRACT_CONVERSATION' }
+  | { type: 'CAPTURE_CONVERSATION_FULL_SCROLL' }
+  | { type: 'EXTRACT_CONVERSATION'; fullScroll?: boolean }
   | { type: 'START_MANUAL_PICKER' }
+  | { type: 'SHOW_CAPTURE_TOAST'; ok: boolean; message: string }
   | { type: 'UPSERT_CONVERSATION_DIRECT'; payload: CapturedConversationInput };
 
 export interface ActiveTabStatusResponse {
@@ -22,12 +24,14 @@ export interface ActiveTabStatusResponse {
 export interface ExtractConversationResponse {
   ok: true;
   payload: CapturedConversationInput;
+  potentiallyTruncated?: boolean;
 }
 
 export interface CaptureActiveTabResponse {
   ok: true;
   conversation: Conversation;
   isNew: boolean;
+  potentiallyTruncated?: boolean;
 }
 
 export interface AckResponse {
@@ -46,16 +50,24 @@ export type VaultResponse =
   | AckResponse
   | ErrorResponse;
 
+const PLATFORM_HOSTNAME_MAP: ReadonlyMap<string, PlatformId> = new Map([
+  ['chatgpt.com', 'chatgpt'],
+  ['claude.ai', 'claude'],
+  ['gemini.google.com', 'gemini'],
+  ['chat.deepseek.com', 'deepseek'],
+  ['www.perplexity.ai', 'perplexity'],
+  ['perplexity.ai', 'perplexity'],
+  ['grok.com', 'grok'],
+  ['notebooklm.google.com', 'notebooklm'],
+]);
+
 export function detectSupportedPlatform(url: string | undefined): PlatformId | null {
   if (!url) return null;
-  if (url.startsWith('https://chatgpt.com')) return 'chatgpt';
-  if (url.startsWith('https://claude.ai')) return 'claude';
-  if (url.startsWith('https://gemini.google.com')) return 'gemini';
-  if (url.startsWith('https://chat.deepseek.com')) return 'deepseek';
-  if (url.startsWith('https://www.perplexity.ai') || url.startsWith('https://perplexity.ai')) {
-    return 'perplexity';
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== 'https:') return null;
+    return PLATFORM_HOSTNAME_MAP.get(parsed.hostname.toLowerCase()) ?? null;
+  } catch {
+    return null;
   }
-  if (url.startsWith('https://grok.com')) return 'grok';
-  if (url.startsWith('https://notebooklm.google.com')) return 'notebooklm';
-  return null;
 }

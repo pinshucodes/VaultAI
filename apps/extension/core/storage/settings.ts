@@ -12,7 +12,7 @@ export const DEFAULT_SETTINGS: VaultSettings = {
   slashCommandsEnabled: true,
 };
 
-const SETTINGS_KEY = 'vaultai_settings_v1';
+export const SETTINGS_KEY = 'vaultai_settings_v1';
 
 export async function getSettings(): Promise<VaultSettings> {
   try {

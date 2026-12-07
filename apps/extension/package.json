@@ -14,7 +14,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:canary": "playwright test",
+    "test:e2e": "playwright test tests/e2e/mv3-live-smoke.spec.ts",
+    "test:canary": "playwright test tests/e2e/selector-canary.spec.ts",
     "audit:mv3": "node scripts/audit-mv3.mjs",
     "postinstall": "wxt prepare"
   },

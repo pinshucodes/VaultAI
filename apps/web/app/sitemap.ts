@@ -1,7 +1,7 @@
 import type { MetadataRoute } from 'next';
 import { SEO_GUIDES } from './guides/data';
 
-const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? 'https://vaultai.app';
+const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? 'https://vaultai.itsstoic.online';
 
 export default function sitemap(): MetadataRoute.Sitemap {
   const staticPages: MetadataRoute.Sitemap = [

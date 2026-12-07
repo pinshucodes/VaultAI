@@ -172,6 +172,20 @@ body {
   margin: 0 0 10px 0;
 }
 
+.turn-body ul,
+.turn-body ol {
+  margin: 8px 0 12px 0;
+  padding-left: 22px;
+}
+
+.turn-body li {
+  margin: 3px 0;
+}
+
+.turn-body a {
+  color: var(--accent);
+}
+
 .turn-body pre {
   background: var(--code-bg);
   border: 1px solid var(--border);

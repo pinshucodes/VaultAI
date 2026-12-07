@@ -1,18 +1,37 @@
-import { useMemo, useState } from 'react';
-import { GitCompare } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { ExternalLink, GitCompare, Lock } from 'lucide-react';
 import { compareConversations } from '@/core/diff/compare';
+import { DODO_CONFIG } from '@/core/licensing/dodo';
+import type { VaultEntitlements } from '@/core/licensing/entitlements';
 import type { Conversation } from '@/core/schema/conversation';
 
 interface ComparePanelProps {
   conversations: Conversation[];
+  entitlements?: VaultEntitlements;
+  onOpenUpgrade?: () => void;
   onClose: () => void;
 }
 
-export function ComparePanel({ conversations, onClose }: ComparePanelProps) {
+export function ComparePanel({
+  conversations,
+  entitlements,
+  onOpenUpgrade,
+  onClose,
+}: ComparePanelProps) {
   const [leftId, setLeftId] = useState(conversations[0]?.id ?? '');
   const [rightId, setRightId] = useState(
     conversations[1]?.id ?? conversations[0]?.id ?? '',
   );
+
+  useEffect(() => {
+    if (conversations.length === 0) return;
+    if (!conversations.some((c) => c.id === leftId)) {
+      setLeftId(conversations[0]?.id ?? '');
+    }
+    if (!conversations.some((c) => c.id === rightId)) {
+      setRightId(conversations[1]?.id ?? conversations[0]?.id ?? '');
+    }
+  }, [conversations, leftId, rightId]);
 
   const left = conversations.find((c) => c.id === leftId);
   const right = conversations.find((c) => c.id === rightId);
@@ -37,7 +56,54 @@ export function ComparePanel({ conversations, onClose }: ComparePanelProps) {
         </span>
       </div>
 
-      {conversations.length < 2 ? (
+      {entitlements && !entitlements.canUseCrossModelDiff ? (
+        <div className="rounded-lg border border-blue-500/30 bg-blue-950/20 p-3 space-y-2 text-xs">
+          <div className="flex items-center gap-1.5 font-semibold text-blue-200">
+            <Lock className="h-3.5 w-3.5 text-blue-400" />
+            Cross-Model Diff (Pro)
+          </div>
+          <p className="text-[11px] leading-relaxed text-slate-300">
+            Compare responses from Claude, ChatGPT, Gemini, or DeepSeek side-by-side with line-level LCS diffing and similarity scoring.
+          </p>
+          <div className="grid grid-cols-1 gap-1.5 pt-1">
+            {onOpenUpgrade && (
+              <button
+                type="button"
+                onClick={onOpenUpgrade}
+                className="w-full rounded-md bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-500"
+              >
+                Unlock Pro / Paste License Key
+              </button>
+            )}
+            <a
+              href={DODO_CONFIG.checkoutLifetime}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex items-center justify-center gap-1 rounded-md border border-slate-700 bg-slate-900 px-3 py-1.5 text-[11px] text-slate-200 hover:bg-slate-800"
+            >
+              Launch-Week Lifetime Pro ($39) <ExternalLink className="h-3 w-3" />
+            </a>
+            <div className="grid grid-cols-2 gap-1.5">
+              <a
+                href={DODO_CONFIG.checkoutAnnual}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center justify-center gap-1 rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] text-slate-200 hover:bg-slate-800"
+              >
+                $19 / yr <ExternalLink className="h-2.5 w-2.5" />
+              </a>
+              <a
+                href={DODO_CONFIG.checkoutMonthly}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center justify-center gap-1 rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] text-slate-200 hover:bg-slate-800"
+              >
+                $9 / mo <ExternalLink className="h-2.5 w-2.5" />
+              </a>
+            </div>
+          </div>
+        </div>
+      ) : conversations.length < 2 ? (
         <p className="py-8 text-center text-xs text-slate-400">
           Capture at least 2 conversations to compare answers side-by-side.
         </p>
@@ -95,7 +161,7 @@ export function ComparePanel({ conversations, onClose }: ComparePanelProps) {
                 {diff.lines.map((line, idx) => (
                   <div
                     key={`${line.kind}-${idx}`}
-                    className={`whitespace-pre-wrap px-1.5 py-0.5 ${
+                    className={`whitespace-pre-wrap break-words px-1.5 py-0.5 ${
                       line.kind === 'added'
                         ? 'bg-emerald-500/15 text-emerald-300'
                         : line.kind === 'removed'

@@ -2,12 +2,36 @@
   "name": "vaultai-mcp",
   "version": "1.0.0",
   "description": "Local MCP server exposing your exported VaultAI browser AI chats to Claude Code, Cursor, Windsurf, and Gemini CLI.",
+  "license": "MIT",
   "type": "module",
+  "main": "./dist/index.js",
   "bin": {
     "vaultai-mcp": "./dist/index.js"
   },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/pinshucodes/VaultAI.git",
+    "directory": "apps/mcp-server"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "vaultai",
+    "chatgpt",
+    "claude",
+    "cursor",
+    "claude-code"
+  ],
   "scripts": {
     "build": "tsc",
+    "prepublishOnly": "npm run build",
     "start": "node dist/index.js"
   },
   "dependencies": {
