@@ -21,6 +21,12 @@ import {
   Upload,
 } from 'lucide-react';
 import {
+  BYOK_STORAGE_KEY,
+  getByokConfig,
+  semanticSearchConversations,
+  type ByokConfig,
+} from '@/core/ai/byok';
+import {
   buildBulkVaultZip,
   exportVaultMcpSnapshot,
 } from '@/core/exporters/bulk-export';
@@ -72,6 +78,7 @@ import {
   DEFAULT_SETTINGS,
   SETTINGS_KEY,
   getSettings,
+  hasPendingSettingsWrites,
   updateSettings,
   type VaultSettings,
 } from '@/core/storage/settings';
@@ -126,10 +133,15 @@ export function App() {
   const [potentiallyTruncated, setPotentiallyTruncated] = useState(false);
   const [dailyPdfRemaining, setDailyPdfRemaining] = useState(DAILY_FREE_PDF_LIMIT);
   const [showBulkExport, setShowBulkExport] = useState(false);
+  const [bulkScope, setBulkScope] = useState<'all' | 'filtered'>('all');
   const [bulkRedactSecrets, setBulkRedactSecrets] = useState(true);
   const [bulkUpgradeFeature, setBulkUpgradeFeature] = useState<string | null>(null);
   const [linkedSyncDirName, setLinkedSyncDirName] = useState<string | null>(null);
   const [isBulkBusy, setIsBulkBusy] = useState(false);
+  const [byokConfig, setByokConfig] = useState<ByokConfig | null>(null);
+  const [isSemanticBusy, setIsSemanticBusy] = useState(false);
+  const [semanticActive, setSemanticActive] = useState(false);
+  const [semanticScores, setSemanticScores] = useState<Record<string, number>>({});
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -153,7 +165,13 @@ export function App() {
     setAllConversations(allList);
   }, []);
 
+  const searchSeqRef = useRef(0);
+
   const refreshVault = useCallback(async () => {
+    const seq = ++searchSeqRef.current;
+    setIsSemanticBusy(false);
+    setSemanticActive(false);
+    setSemanticScores({});
     const effectiveQuery = starredOnly
       ? `${query} has:bookmark`.trim()
       : query;
@@ -168,8 +186,62 @@ export function App() {
       tag: tagFilter || undefined,
       hasCodeOnly: hasCodeOnly || undefined,
     });
+    if (seq !== searchSeqRef.current) return;
     setConversations(items);
   }, [query, platformFilter, folderFilter, tagFilter, hasCodeOnly, starredOnly]);
+
+  const handleSemanticSearch = async () => {
+    const trimmed = query.trim();
+    if (!trimmed) return;
+    if (!byokConfig) {
+      setErrorMessage(
+        'Add your Gemini or OpenAI BYOK API key in Settings to use AI Semantic search.',
+      );
+      return;
+    }
+    const seq = ++searchSeqRef.current;
+    setIsSemanticBusy(true);
+    setErrorMessage(null);
+    setStatusMessage(null);
+    try {
+      const candidatePool = await vaultSearch.search(
+        starredOnly ? 'has:bookmark' : '',
+        {
+          platform: platformFilter || undefined,
+          folderId:
+            folderFilter === 'ALL'
+              ? undefined
+              : folderFilter === 'UNFILED'
+                ? null
+                : folderFilter,
+          tag: tagFilter || undefined,
+          hasCodeOnly: hasCodeOnly || undefined,
+        },
+      );
+      const ranked = await semanticSearchConversations(trimmed, candidatePool, byokConfig);
+      if (seq !== searchSeqRef.current) return;
+      const nextScores: Record<string, number> = {};
+      for (const hit of ranked) {
+        nextScores[hit.conversation.id] = hit.score;
+      }
+      setSemanticScores(nextScores);
+      setSemanticActive(true);
+      setConversations(ranked.map((r) => r.conversation));
+      setStatusMessage(
+        `AI Semantic search (${byokConfig.provider.toUpperCase()}) matched ${ranked.length} thread${ranked.length === 1 ? '' : 's'}.`,
+      );
+    } catch (err) {
+      if (seq === searchSeqRef.current) {
+        setErrorMessage(
+          err instanceof Error ? err.message : 'AI Semantic search failed.',
+        );
+      }
+    } finally {
+      if (seq === searchSeqRef.current) {
+        setIsSemanticBusy(false);
+      }
+    }
+  };
 
   const refreshVaultRef = useRef(refreshVault);
   refreshVaultRef.current = refreshVault;
@@ -177,6 +249,7 @@ export function App() {
   refreshMetaRef.current = refreshMeta;
   const selectedIdRef = useRef<string | null>(null);
   selectedIdRef.current = selected?.id ?? null;
+  const settingsSyncSeqRef = useRef(0);
 
   const refreshTabStatus = useCallback(async () => {
     try {
@@ -199,8 +272,14 @@ export function App() {
     void refreshMeta();
     void refreshTabStatus();
     void refreshPdfQuota();
-    void getSettings().then(setSettings);
+    const initSettingsSeq = settingsSyncSeqRef.current;
+    void getSettings().then((loaded) => {
+      if (initSettingsSeq === settingsSyncSeqRef.current && !hasPendingSettingsWrites()) {
+        setSettings(loaded);
+      }
+    });
     void getCachedLicenseState().then(setLicense);
+    void getByokConfig().then(setByokConfig);
     if (isFileSystemAccessSupported()) {
       void getPersistedSyncDirectory({ promptIfNeeded: false }).then((h) => {
         if (h) setLinkedSyncDirName(h.name);
@@ -290,11 +369,18 @@ export function App() {
         setLicense(parsed.success ? parsed.data : DEFAULT_LICENSE_STATE);
       }
       if (changes[SETTINGS_KEY]) {
-        const next = changes[SETTINGS_KEY].newValue as Partial<VaultSettings> | undefined;
-        setSettings({ ...DEFAULT_SETTINGS, ...(next ?? {}) });
+        if (hasPendingSettingsWrites()) return;
+        const syncSeq = ++settingsSyncSeqRef.current;
+        void getSettings().then((latest) => {
+          if (syncSeq !== settingsSyncSeqRef.current || hasPendingSettingsWrites()) return;
+          setSettings(latest);
+        });
       }
       if (changes[DAILY_PDF_QUOTA_KEY]) {
         void refreshPdfQuota();
+      }
+      if (changes[BYOK_STORAGE_KEY]) {
+        void getByokConfig().then(setByokConfig);
       }
     };
 
@@ -378,16 +464,24 @@ export function App() {
     }
   };
 
-  const handleBulkObsidianZip = async () => {
+  const fullVaultList = allConversations.length > 0 ? allConversations : conversations;
+  const hasActiveFilterSubset = allConversations.length > conversations.length;
+  const effectiveBulkScope: 'all' | 'filtered' = hasActiveFilterSubset ? bulkScope : 'all';
+  const bulkTargetConversations =
+    effectiveBulkScope === 'filtered' ? conversations : fullVaultList;
+
+  const handleBulkObsidianZip = async (scopeOverride?: 'all' | 'filtered') => {
     if (!entitlements.canUseBulkExport) {
       setBulkUpgradeFeature('Bulk Obsidian Vault ZIP Export (Pro)');
       return;
     }
+    const targetScope = scopeOverride ?? effectiveBulkScope;
+    const sourceList = targetScope === 'filtered' ? conversations : fullVaultList;
     setBulkUpgradeFeature(null);
     setIsBulkBusy(true);
     setErrorMessage(null);
     try {
-      const { blob, filename, fileCount } = await buildBulkVaultZip(conversations, {
+      const { blob, filename, fileCount } = await buildBulkVaultZip(sourceList, {
         mode: 'obsidian',
         folders,
         includeFrontmatter: settings.defaultIncludeFrontmatter,
@@ -410,23 +504,28 @@ export function App() {
     }
   };
 
-  const handleBulkDirectFolderSync = async (forceRepick = false) => {
+  const handleBulkDirectFolderSync = async (
+    forceRepick = false,
+    scopeOverride?: 'all' | 'filtered',
+  ) => {
     if (!entitlements.canUseDirectFolderSync) {
       setBulkUpgradeFeature('Direct Local Obsidian Folder Sync (Pro)');
       return;
     }
+    const targetScope = scopeOverride ?? effectiveBulkScope;
+    const sourceList = targetScope === 'filtered' ? conversations : fullVaultList;
     setBulkUpgradeFeature(null);
     setIsBulkBusy(true);
     setErrorMessage(null);
     try {
       if (!isFileSystemAccessSupported()) {
-        await handleBulkObsidianZip();
+        await handleBulkObsidianZip(targetScope);
         setStatusMessage('Folder Picker unavailable — downloaded Obsidian Vault .zip fallback.');
         return;
       }
       const dirHandle = await getOrPickSyncDirectory({ forceRepick });
       setLinkedSyncDirName(dirHandle.name);
-      const res = await syncVaultToDirectory(dirHandle, conversations, {
+      const res = await syncVaultToDirectory(dirHandle, sourceList, {
         mode: 'obsidian',
         folders,
         includeFrontmatter: settings.defaultIncludeFrontmatter,
@@ -443,12 +542,12 @@ export function App() {
     }
   };
 
-  const handleBulkMcpSnapshot = (scope: 'all' | 'filtered' = 'all') => {
+  const handleBulkMcpSnapshot = (scopeOverride?: 'all' | 'filtered') => {
     setBulkUpgradeFeature(null);
     setErrorMessage(null);
     try {
-      const fullList = allConversations.length > 0 ? allConversations : conversations;
-      const sourceList = scope === 'filtered' ? conversations : fullList;
+      const targetScope = scopeOverride ?? effectiveBulkScope;
+      const sourceList = targetScope === 'filtered' ? conversations : fullVaultList;
       const maxConvs = entitlements.maxMcpSnapshotConversations;
       const snapshotJson = exportVaultMcpSnapshot(sourceList, {
         redactSecrets: bulkRedactSecrets,
@@ -525,6 +624,7 @@ export function App() {
       const updated = await updateSettings({
         autoIndexEnabled: !settings.autoIndexEnabled,
       });
+      settingsSyncSeqRef.current += 1;
       setSettings(updated);
     } catch (err) {
       setErrorMessage(
@@ -683,16 +783,50 @@ export function App() {
 
         {!selected && activeView === 'list' && (
           <div className="space-y-2 pt-1">
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-500" />
-              <input
-                type="search"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder='Search or use platform:claude lang:sql "exact" -exclude'
-                className="w-full rounded-md border border-slate-800 bg-slate-900 pl-8 pr-3 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:border-blue-500 focus:outline-none"
-              />
+            <div className="flex items-center gap-1.5">
+              <div className="relative flex-1">
+                <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-500" />
+                <input
+                  type="search"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder='Search or use platform:claude lang:sql "exact" -exclude'
+                  className="w-full rounded-md border border-slate-800 bg-slate-900 pl-8 pr-3 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:border-blue-500 focus:outline-none"
+                />
+              </div>
+              {query.trim().length > 0 && (
+                <button
+                  type="button"
+                  disabled={isSemanticBusy}
+                  onClick={() => void handleSemanticSearch()}
+                  className={`inline-flex shrink-0 items-center gap-1 rounded-md border px-2 py-1.5 text-[11px] font-medium transition ${
+                    semanticActive
+                      ? 'border-blue-500/60 bg-blue-500/20 text-blue-200'
+                      : 'border-slate-800 bg-slate-900 text-slate-300 hover:border-blue-500/40 hover:text-white'
+                  } disabled:opacity-50`}
+                  title={
+                    byokConfig
+                      ? `Rank vault by semantic similarity (${byokConfig.provider.toUpperCase()} BYOK)`
+                      : 'Add a Gemini or OpenAI BYOK key in Settings to enable AI Semantic search'
+                  }
+                >
+                  <Sparkles className="h-3 w-3 text-blue-400" />
+                  {isSemanticBusy ? 'Ranking…' : 'AI'}
+                </button>
+              )}
             </div>
+            {semanticActive && (
+              <div className="flex items-center justify-between text-[10px] text-blue-300">
+                <span>Showing BYOK semantic similarity ranking</span>
+                <button
+                  type="button"
+                  onClick={() => void refreshVault()}
+                  className="text-slate-400 hover:text-slate-200 hover:underline"
+                >
+                  Back to keyword search
+                </button>
+              </div>
+            )}
 
             <div className="flex flex-wrap items-center gap-1.5">
               <select
@@ -869,7 +1003,7 @@ export function App() {
                 className="inline-flex items-center gap-1.5 rounded-md border border-slate-800 bg-slate-900 px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:border-slate-700 hover:bg-slate-800"
               >
                 <Archive className="h-3 w-3 text-blue-400" />
-                Bulk Export ({conversations.length})
+                Bulk Export ({bulkTargetConversations.length})
               </button>
               <span className="text-[10px] text-slate-500">
                 Obsidian ZIP · Local Folder · MCP JSON
@@ -878,6 +1012,35 @@ export function App() {
 
             {showBulkExport && (
               <div className="space-y-2 rounded-lg border border-slate-800 bg-slate-900/80 p-2.5">
+                {hasActiveFilterSubset && (
+                  <div className="flex items-center justify-between gap-2 text-[10px]">
+                    <span className="text-slate-400">Export scope:</span>
+                    <div className="inline-flex rounded-md border border-slate-800 bg-slate-950 p-0.5">
+                      <button
+                        type="button"
+                        onClick={() => setBulkScope('all')}
+                        className={`rounded px-2 py-0.5 font-medium ${
+                          effectiveBulkScope === 'all'
+                            ? 'bg-slate-800 text-white'
+                            : 'text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        All Vault ({fullVaultList.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setBulkScope('filtered')}
+                        className={`rounded px-2 py-0.5 font-medium ${
+                          effectiveBulkScope === 'filtered'
+                            ? 'bg-slate-800 text-white'
+                            : 'text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        Filtered ({conversations.length})
+                      </button>
+                    </div>
+                  </div>
+                )}
                 <label className="flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer">
                   <input
                     type="checkbox"
@@ -900,7 +1063,7 @@ export function App() {
                       ) : (
                         <Lock className="h-3.5 w-3.5" />
                       )}
-                      Obsidian Vault .zip ({conversations.length} chats)
+                      Obsidian Vault .zip ({bulkTargetConversations.length} chats)
                     </span>
                     {!entitlements.canUseBulkExport && (
                       <span className="text-[10px] text-blue-300">Pro</span>
@@ -919,8 +1082,8 @@ export function App() {
                         <Lock className="h-3.5 w-3.5" />
                       )}
                       {linkedSyncDirName
-                        ? `Sync to "${linkedSyncDirName}" (1-click)`
-                        : 'Sync to Local Obsidian Folder'}
+                        ? `Sync to "${linkedSyncDirName}" (${bulkTargetConversations.length})`
+                        : `Sync to Local Obsidian Folder (${bulkTargetConversations.length})`}
                     </span>
                     {!entitlements.canUseDirectFolderSync && (
                       <span className="text-[10px] text-purple-300">Pro</span>
@@ -948,27 +1111,17 @@ export function App() {
                   )}
                   <button
                     type="button"
-                    onClick={() => handleBulkMcpSnapshot('all')}
+                    onClick={() => handleBulkMcpSnapshot()}
                     className="flex items-center justify-between rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-[11px] font-medium text-amber-200 hover:bg-amber-500/20"
                   >
                     <span className="inline-flex items-center gap-1.5">
                       <FileJson className="h-3.5 w-3.5" />
-                      Export All Vault MCP .json ({allConversations.length || conversations.length})
+                      Export {effectiveBulkScope === 'filtered' ? 'Filtered' : 'All Vault'} MCP .json ({bulkTargetConversations.length})
                     </span>
                     <span className="text-[10px] text-amber-300">
                       {entitlements.isPro ? 'Full' : 'Free: max 3'}
                     </span>
                   </button>
-                  {allConversations.length > conversations.length && (
-                    <button
-                      type="button"
-                      onClick={() => handleBulkMcpSnapshot('filtered')}
-                      className="flex items-center justify-between rounded-md border border-slate-700 bg-slate-900 px-2.5 py-1 text-[10px] text-slate-300 hover:bg-slate-800"
-                    >
-                      <span>Export Filtered MCP .json ({conversations.length})</span>
-                      <span className="text-slate-400">Subset</span>
-                    </button>
-                  )}
                 </div>
 
                 {bulkUpgradeFeature && (
@@ -1026,10 +1179,16 @@ export function App() {
             license={license}
             entitlements={entitlements}
             settings={settings}
-            onSettingsChanged={setSettings}
+            onSettingsChanged={(next) => {
+              settingsSyncSeqRef.current += 1;
+              setSettings(next);
+            }}
             onLicenseChanged={setLicense}
             onVaultImported={() => void Promise.all([refreshVault(), refreshMeta()])}
-            onClose={() => setActiveView('list')}
+            onClose={() => {
+              void getByokConfig().then(setByokConfig);
+              setActiveView('list');
+            }}
           />
         ) : activeView === 'prompts' ? (
           <PromptsPanel
@@ -1051,6 +1210,8 @@ export function App() {
             entitlements={entitlements}
             dailyPdfRemaining={dailyPdfRemaining}
             defaultFrontmatter={settings.defaultIncludeFrontmatter}
+            obsidianVaultName={settings.obsidianVaultName}
+            obsidianFolderPrefix={settings.obsidianFolderPrefix}
             onUpdated={(updated) => {
               setSelected(updated);
               void Promise.all([refreshVault(), refreshMeta()]);
@@ -1155,6 +1316,11 @@ export function App() {
                         {conv.platform}
                       </span>
                       <span>{conv.messages.length} turns</span>
+                      {semanticActive && semanticScores[conv.id] !== undefined && (
+                        <span className="rounded bg-blue-500/15 px-1 py-0.5 text-[9px] font-medium text-blue-300">
+                          {Math.round(semanticScores[conv.id]! * 100)}% match
+                        </span>
+                      )}
                       {conv.hasCode && (
                         <span className="inline-flex items-center gap-0.5 text-sky-400">
                           <Code2 className="h-3 w-3" /> code

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   CheckCircle2,
   Database,
@@ -83,6 +83,8 @@ export function SettingsModal({
   const [backupPassphrase, setBackupPassphrase] = useState('');
   const [mcpRedactSecrets, setMcpRedactSecrets] = useState(true);
   const [linkedMcpDirName, setLinkedMcpDirName] = useState<string | null>(null);
+  const settingsEditSeqRef = useRef(0);
+  const pendingEditsRef = useRef(0);
   const [localSettings, setLocalSettings] = useState<VaultSettings>(
     controlledSettings ?? DEFAULT_SETTINGS,
   );
@@ -90,22 +92,83 @@ export function SettingsModal({
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const effectiveSettings = controlledSettings ?? localSettings;
+  const effectiveSettings =
+    pendingEditsRef.current > 0
+      ? localSettings
+      : (controlledSettings ?? localSettings);
+  const latestSettingsRef = useRef<VaultSettings>(effectiveSettings);
+  latestSettingsRef.current = effectiveSettings;
 
   useEffect(() => {
-    if (!controlledSettings) {
-      void getSettings().then(setLocalSettings);
+    if (controlledSettings) {
+      if (pendingEditsRef.current === 0) {
+        setLocalSettings(controlledSettings);
+      }
+      return;
     }
+    const loadSeq = settingsEditSeqRef.current;
+    void getSettings().then((loaded) => {
+      if (loadSeq === settingsEditSeqRef.current && pendingEditsRef.current === 0) {
+        latestSettingsRef.current = loaded;
+        setLocalSettings(loaded);
+      }
+    });
   }, [controlledSettings]);
 
-  const handleToggleSetting = async (key: keyof VaultSettings) => {
+  const handleToggleSetting = async (
+    key: 'autoIndexEnabled' | 'showQuickSaveButton' | 'defaultIncludeFrontmatter' | 'slashCommandsEnabled',
+  ) => {
+    const editSeq = ++settingsEditSeqRef.current;
+    pendingEditsRef.current += 1;
     setError(null);
+    const optimistic: VaultSettings = {
+      ...latestSettingsRef.current,
+      [key]: !latestSettingsRef.current[key],
+    };
+    latestSettingsRef.current = optimistic;
+    setLocalSettings(optimistic);
+    onSettingsChanged?.(optimistic);
     try {
-      const next = await updateSettings({ [key]: !effectiveSettings[key] });
+      const next = await updateSettings({ [key]: optimistic[key] });
+      if (editSeq !== settingsEditSeqRef.current) return;
+      latestSettingsRef.current = next;
       setLocalSettings(next);
       onSettingsChanged?.(next);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not update preference.');
+      if (editSeq === settingsEditSeqRef.current) {
+        setError(err instanceof Error ? err.message : 'Could not update preference.');
+      }
+    } finally {
+      pendingEditsRef.current = Math.max(0, pendingEditsRef.current - 1);
+    }
+  };
+
+  const handleTextSettingChange = async (
+    key: 'obsidianVaultName' | 'obsidianFolderPrefix',
+    value: string,
+  ) => {
+    const editSeq = ++settingsEditSeqRef.current;
+    pendingEditsRef.current += 1;
+    setError(null);
+    const optimistic: VaultSettings = {
+      ...latestSettingsRef.current,
+      [key]: value,
+    };
+    latestSettingsRef.current = optimistic;
+    setLocalSettings(optimistic);
+    onSettingsChanged?.(optimistic);
+    try {
+      const next = await updateSettings({ [key]: value });
+      if (editSeq !== settingsEditSeqRef.current) return;
+      latestSettingsRef.current = next;
+      setLocalSettings(next);
+      onSettingsChanged?.(next);
+    } catch (err) {
+      if (editSeq === settingsEditSeqRef.current) {
+        setError(err instanceof Error ? err.message : 'Could not update Obsidian URI preference.');
+      }
+    } finally {
+      pendingEditsRef.current = Math.max(0, pendingEditsRef.current - 1);
     }
   };
 
@@ -454,6 +517,29 @@ export function SettingsModal({
               className="rounded border-slate-700 bg-slate-950 text-blue-500"
             />
           </label>
+          <div className="pt-2 border-t border-slate-800 space-y-1.5">
+            <div className="text-[10px] font-medium text-slate-400">
+              Obsidian URI Defaults (<code>obsidian://new</code>)
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              <input
+                type="text"
+                value={effectiveSettings.obsidianVaultName}
+                onChange={(e) => void handleTextSettingChange('obsidianVaultName', e.target.value)}
+                placeholder="Vault name (optional)"
+                aria-label="Obsidian vault name"
+                className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 text-[11px] text-slate-100 placeholder:text-slate-500"
+              />
+              <input
+                type="text"
+                value={effectiveSettings.obsidianFolderPrefix}
+                onChange={(e) => void handleTextSettingChange('obsidianFolderPrefix', e.target.value)}
+                placeholder="Folder prefix (e.g. AI/Chats)"
+                aria-label="Obsidian folder prefix"
+                className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 text-[11px] text-slate-100 placeholder:text-slate-500"
+              />
+            </div>
+          </div>
         </div>
       </section>
 
@@ -528,8 +614,8 @@ export function SettingsModal({
           MCP Bridge for Cursor &amp; Claude Code
         </div>
         <p className="text-[10px] leading-relaxed text-slate-400">
-          Export your vault into <code>~/vaultai-exports/vaultai-mcp-export.json</code> and run{' '}
-          <code>npx -y vaultai-mcp</code> over local stdio.
+          Export <code>vaultai-mcp-export.json</code> (auto-detected from <code>~/Downloads</code> or{' '}
+          <code>~/vaultai-exports</code>) and run <code>npx -y vaultai-mcp</code> over local stdio.
         </p>
         <label className="flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer">
           <input
@@ -695,7 +781,7 @@ export function SettingsModal({
             Save BYOK Key
           </button>
           <p className="text-[10px] text-slate-400">
-            Enables 1-click &quot;AI Tag&quot; inside any captured conversation (calls your chosen API directly).
+            Enables 1-click &quot;AI Tag&quot; inside any chat and &quot;AI Semantic&quot; search in the vault (calls your chosen API directly).
           </p>
         </div>
       </section>

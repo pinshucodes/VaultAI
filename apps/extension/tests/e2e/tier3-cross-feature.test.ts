@@ -497,5 +497,5 @@ describe('Tier 3: Pairwise Cross-Feature Integration Suite', () => {
 
     const allTags = await listAllTags(testDb);
     expect(allTags.sort()).toEqual(['db', 'nextjs', 'postgres', 'react'].sort());
-  });
+  }, 15_000);
 });

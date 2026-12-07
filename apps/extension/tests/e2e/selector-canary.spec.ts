@@ -5,6 +5,9 @@ const TARGETS = [
   { name: 'Claude', url: 'https://claude.ai/' },
   { name: 'Gemini', url: 'https://gemini.google.com/' },
   { name: 'DeepSeek', url: 'https://chat.deepseek.com/' },
+  { name: 'Perplexity', url: 'https://www.perplexity.ai/' },
+  { name: 'Grok', url: 'https://grok.com/' },
+  { name: 'NotebookLM', url: 'https://notebooklm.google.com/' },
 ];
 
 for (const target of TARGETS) {

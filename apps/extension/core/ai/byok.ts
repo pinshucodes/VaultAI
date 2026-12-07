@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Conversation } from '../schema/conversation';
 import { redactSecretsAndPii } from '../security/redactor';
+import { db, type VaultDatabase } from '../storage/db';
 
 export type ByokProvider = 'gemini' | 'openai';
 
@@ -9,7 +10,13 @@ export interface ByokConfig {
   apiKey: string;
 }
 
-const BYOK_STORAGE_KEY = 'vaultai_byok_config_v1';
+export const BYOK_STORAGE_KEY = 'vaultai_byok_config_v1';
+export const GEMINI_EMBEDDING_MODEL = 'gemini-embedding-2';
+export const OPENAI_EMBEDDING_MODEL = 'text-embedding-3-small';
+const EMBEDDING_META_PREFIX = 'byok_emb_v1:';
+const MAX_SEMANTIC_CANDIDATES = 50;
+const MAX_NEW_EMBEDDINGS_PER_SEARCH = 50;
+const EMBEDDING_CONCURRENCY = 4;
 
 const AutoTagResponseSchema = z.object({
   suggestedTitle: z.string().min(1).max(120),
@@ -72,6 +79,163 @@ export function rankBySemanticSimilarity(
     }))
     .sort((a, b) => b.score - a.score)
     .slice(0, topK);
+}
+
+export function buildEmbeddingInput(conversation: Conversation): string {
+  const tagsLine = conversation.tags.length > 0 ? `Tags: ${conversation.tags.join(', ')}` : '';
+  const bodyExcerpt = conversation.messages
+    .slice(0, 8)
+    .map((m) => `[${m.role}]: ${m.contentMarkdown.slice(0, 500)}`)
+    .join('\n\n');
+  const raw = [conversation.title, tagsLine, bodyExcerpt].filter(Boolean).join('\n');
+  return redactSecretsAndPii(raw).text.slice(0, 4000);
+}
+
+/**
+ * Generates an embedding vector using the user's own Gemini or OpenAI API key.
+ * Secrets & PII are redacted before sending any text externally.
+ */
+export async function embedText(
+  rawText: string,
+  config: ByokConfig,
+  fetchImpl: typeof fetch = fetch,
+): Promise<number[]> {
+  const safeText = redactSecretsAndPii(rawText).text.trim().slice(0, 6000);
+  if (!safeText) {
+    throw new Error('Cannot embed empty text.');
+  }
+
+  if (config.provider === 'gemini') {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_EMBEDDING_MODEL}:embedContent?key=${encodeURIComponent(config.apiKey)}`;
+    const res = await fetchImpl(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: `models/${GEMINI_EMBEDDING_MODEL}`,
+        content: { parts: [{ text: safeText }] },
+      }),
+    });
+    if (!res.ok) throw new Error(`Gemini embedding request failed (HTTP ${res.status}).`);
+    const json = (await res.json()) as { embedding?: { values?: unknown } };
+    const values = json.embedding?.values;
+    if (!Array.isArray(values) || values.length === 0) {
+      throw new Error('Gemini returned an empty embedding vector.');
+    }
+    return values.map((v) => Number(v) || 0);
+  }
+
+  const res = await fetchImpl('https://api.openai.com/v1/embeddings', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${config.apiKey}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      model: OPENAI_EMBEDDING_MODEL,
+      input: safeText,
+    }),
+  });
+  if (!res.ok) throw new Error(`OpenAI embedding request failed (HTTP ${res.status}).`);
+  const json = (await res.json()) as { data?: Array<{ embedding?: unknown }> };
+  const values = json.data?.[0]?.embedding;
+  if (!Array.isArray(values) || values.length === 0) {
+    throw new Error('OpenAI returned an empty embedding vector.');
+  }
+  return values.map((v) => Number(v) || 0);
+}
+
+interface CachedEmbeddingRecord {
+  updatedAt: string;
+  vector: number[];
+}
+
+/**
+ * Ranks conversations semantically against a natural-language query using
+ * cached per-conversation embeddings in IndexedDB `meta` + BYOK embeddings.
+ */
+export async function semanticSearchConversations(
+  query: string,
+  candidates: Conversation[],
+  config: ByokConfig,
+  options: {
+    fetchImpl?: typeof fetch;
+    database?: VaultDatabase;
+    topK?: number;
+  } = {},
+): Promise<Array<{ conversation: Conversation; score: number }>> {
+  const trimmedQuery = query.trim();
+  if (!trimmedQuery || candidates.length === 0) return [];
+
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const database = options.database ?? db;
+  const topK = options.topK ?? 15;
+
+  const queryVector = await embedText(trimmedQuery, config, fetchImpl);
+  const modelId = config.provider === 'gemini' ? GEMINI_EMBEDDING_MODEL : OPENAI_EMBEDDING_MODEL;
+  const scoped = candidates.slice(0, MAX_SEMANTIC_CANDIDATES);
+  const vectors: Array<{ conversationId: string; vector: number[] }> = [];
+  const uncached: Array<{ conv: Conversation; metaKey: string; input: string }> = [];
+
+  for (const conv of scoped) {
+    const metaKey = `${EMBEDDING_META_PREFIX}${config.provider}:${modelId}:${conv.id}`;
+    let vector: number[] | null = null;
+
+    try {
+      const cached = await database.meta.get(metaKey);
+      const val = cached?.value as Partial<CachedEmbeddingRecord> | undefined;
+      if (
+        val &&
+        val.updatedAt === conv.updatedAt &&
+        Array.isArray(val.vector) &&
+        val.vector.length === queryVector.length
+      ) {
+        vector = val.vector;
+      }
+    } catch {
+      // Fall back to fresh embedding if meta read fails
+    }
+
+    if (vector) {
+      vectors.push({ conversationId: conv.id, vector });
+    } else if (uncached.length < MAX_NEW_EMBEDDINGS_PER_SEARCH) {
+      const input = buildEmbeddingInput(conv).trim();
+      if (input) {
+        uncached.push({ conv, metaKey, input });
+      }
+    }
+  }
+
+  let cursor = 0;
+  const workerCount = Math.min(EMBEDDING_CONCURRENCY, uncached.length);
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (cursor < uncached.length) {
+        const idx = cursor;
+        cursor += 1;
+        const item = uncached[idx]!;
+        const vector = await embedText(item.input, config, fetchImpl);
+        vectors.push({ conversationId: item.conv.id, vector });
+        try {
+          await database.meta.put({
+            key: item.metaKey,
+            value: { updatedAt: item.conv.updatedAt, vector } satisfies CachedEmbeddingRecord,
+            updatedAt: new Date().toISOString(),
+          });
+        } catch {
+          // Non-fatal if cache write fails
+        }
+      }
+    }),
+  );
+
+  const byId = new Map(scoped.map((c) => [c.id, c]));
+  return rankBySemanticSimilarity(queryVector, vectors, topK)
+    .filter((hit) => hit.score > 0)
+    .map((hit) => ({
+      conversation: byId.get(hit.conversationId)!,
+      score: hit.score,
+    }))
+    .filter((entry) => Boolean(entry.conversation));
 }
 
 function parseAutoTagJson(rawText: string): AutoTagSuggestion {

@@ -73,8 +73,12 @@ interface QuickSaveResult {
 
 function mountQuickSaveButton(
   onSave: (opts?: { fullScroll?: boolean }) => Promise<QuickSaveResult>,
-): void {
-  if (document.getElementById(HOST_ID)) return;
+): () => void {
+  if (document.getElementById(HOST_ID)) {
+    return () => {
+      document.getElementById(HOST_ID)?.remove();
+    };
+  }
 
   const host = document.createElement('div');
   host.id = HOST_ID;
@@ -241,49 +245,52 @@ function mountQuickSaveButton(
     })();
   };
 
+  const unmount = () => {
+    if (resetTimer) {
+      clearTimeout(resetTimer);
+      resetTimer = null;
+    }
+    host.remove();
+  };
+
   button.addEventListener('click', () => runSave(false));
   fullScrollBtn.addEventListener('click', () => runSave(true));
   warnCloseBtn.addEventListener('click', () => {
     warnBar.style.display = 'none';
   });
-  hideBtn.addEventListener('click', () => {
-    host.remove();
-  });
+  hideBtn.addEventListener('click', unmount);
 
   shadow.appendChild(style);
   shadow.appendChild(wrap);
   document.documentElement.appendChild(host);
+  return unmount;
 }
 
-export async function initContentEnhancements(adapter: PlatformAdapter): Promise<void> {
-  chrome.runtime.onMessage.addListener(
-    (message: VaultMessage, sender, sendResponse: (res: { ok: boolean }) => void) => {
-      if (!sender.id || sender.id !== chrome.runtime.id) return false;
-      if (message?.type === 'START_MANUAL_PICKER') {
-        startManualContainerPicker(adapter.platform);
-        sendResponse?.({ ok: true });
-        return false;
-      }
-      if (message?.type === 'SHOW_CAPTURE_TOAST') {
-        showPageCaptureToast(message.message, message.ok);
-        sendResponse?.({ ok: true });
-        return false;
-      }
+export async function initContentEnhancements(adapter: PlatformAdapter): Promise<() => void> {
+  const runtimeMessageListener = (
+    message: VaultMessage,
+    sender: chrome.runtime.MessageSender,
+    sendResponse: (res: { ok: boolean }) => void,
+  ) => {
+    if (!sender.id || sender.id !== chrome.runtime.id) return false;
+    if (message?.type === 'START_MANUAL_PICKER') {
+      startManualContainerPicker(adapter.platform);
+      sendResponse?.({ ok: true });
       return false;
-    },
-  );
+    }
+    if (message?.type === 'SHOW_CAPTURE_TOAST') {
+      showPageCaptureToast(message.message, message.ok);
+      sendResponse?.({ ok: true });
+      return false;
+    }
+    return false;
+  };
+  chrome.runtime.onMessage.addListener(runtimeMessageListener);
 
-  let settings = DEFAULT_SETTINGS;
-  try {
-    settings = await getSettings();
-  } catch {
-    settings = DEFAULT_SETTINGS;
-  }
+  let disposed = false;
+  let seenStorageChange = false;
   let slashCleanup: (() => void) | null = null;
-
-  if (settings.slashCommandsEnabled) {
-    slashCleanup = initSlashCommandPalette();
-  }
+  let unmountQuickSave: (() => void) | null = null;
 
   const isChatGptPendingRoute = (): boolean => {
     if (adapter.platform !== 'chatgpt') return false;
@@ -398,12 +405,6 @@ export async function initContentEnhancements(adapter: PlatformAdapter): Promise
     }
   };
 
-  if (settings.showQuickSaveButton) {
-    mountQuickSaveButton((opts) =>
-      captureAndSave({ allowFallback: true, fullScroll: opts?.fullScroll }),
-    );
-  }
-
   let debounceTimer: ReturnType<typeof setTimeout> | null = null;
   let observer: MutationObserver | null = null;
   let currentHref = window.location.href;
@@ -480,12 +481,46 @@ export async function initContentEnhancements(adapter: PlatformAdapter): Promise
     }
   };
 
-  const cleanupAll = () => {
-    cleanupObserver();
-    if (slashCleanup) {
+  const applySettings = (next: typeof DEFAULT_SETTINGS) => {
+    if (disposed) return;
+
+    const host = document.getElementById(HOST_ID);
+    if (!next.showQuickSaveButton) {
+      if (unmountQuickSave) {
+        unmountQuickSave();
+        unmountQuickSave = null;
+      } else if (host) {
+        host.remove();
+      }
+    } else if (!host) {
+      unmountQuickSave = mountQuickSaveButton((opts) =>
+        captureAndSave({ allowFallback: true, fullScroll: opts?.fullScroll }),
+      );
+    }
+
+    if (!next.autoIndexEnabled) {
+      cleanupObserver();
+    } else if (!observer) {
+      startObserver();
+    }
+
+    if (!next.slashCommandsEnabled && slashCleanup) {
       slashCleanup();
       slashCleanup = null;
+    } else if (next.slashCommandsEnabled && !slashCleanup) {
+      slashCleanup = initSlashCommandPalette();
     }
+  };
+
+  const storageListener = (
+    changes: Record<string, chrome.storage.StorageChange>,
+    areaName: string,
+  ) => {
+    if (disposed || areaName !== 'local' || !changes[SETTINGS_KEY]) return;
+    seenStorageChange = true;
+    const raw = changes[SETTINGS_KEY].newValue as Partial<typeof DEFAULT_SETTINGS> | undefined;
+    const next = { ...DEFAULT_SETTINGS, ...(raw ?? {}) };
+    applySettings(next);
   };
 
   const handleNavigation = () => {
@@ -499,41 +534,43 @@ export async function initContentEnhancements(adapter: PlatformAdapter): Promise
     }
   };
 
-  if (settings.autoIndexEnabled) {
-    startObserver();
+  const cleanupAll = () => {
+    if (disposed) return;
+    disposed = true;
+    cleanupObserver();
+    if (slashCleanup) {
+      slashCleanup();
+      slashCleanup = null;
+    }
+    if (unmountQuickSave) {
+      unmountQuickSave();
+      unmountQuickSave = null;
+    } else {
+      document.getElementById(HOST_ID)?.remove();
+    }
+    window.removeEventListener('popstate', handleNavigation);
+    chrome.storage?.onChanged?.removeListener(storageListener);
+    chrome.runtime.onMessage?.removeListener?.(runtimeMessageListener);
+  };
+
+  if (chrome.storage?.onChanged) {
+    chrome.storage.onChanged.addListener(storageListener);
   }
 
   window.addEventListener('beforeunload', cleanupAll, { once: true });
   window.addEventListener('pagehide', cleanupAll, { once: true });
   window.addEventListener('popstate', handleNavigation);
 
-  if (chrome.storage?.onChanged) {
-    chrome.storage.onChanged.addListener((changes, areaName) => {
-      if (areaName !== 'local' || !changes[SETTINGS_KEY]) return;
-      const next = changes[SETTINGS_KEY].newValue as typeof settings | undefined;
-      if (!next) return;
-
-      const host = document.getElementById(HOST_ID);
-      if (!next.showQuickSaveButton && host) {
-        host.remove();
-      } else if (next.showQuickSaveButton && !host) {
-        mountQuickSaveButton((opts) =>
-          captureAndSave({ allowFallback: true, fullScroll: opts?.fullScroll }),
-        );
-      }
-
-      if (!next.autoIndexEnabled) {
-        cleanupObserver();
-      } else if (next.autoIndexEnabled && !observer) {
-        startObserver();
-      }
-
-      if (!next.slashCommandsEnabled && slashCleanup) {
-        slashCleanup();
-        slashCleanup = null;
-      } else if (next.slashCommandsEnabled && !slashCleanup) {
-        slashCleanup = initSlashCommandPalette();
-      }
-    });
+  let settings = DEFAULT_SETTINGS;
+  try {
+    settings = await getSettings();
+  } catch {
+    settings = DEFAULT_SETTINGS;
   }
+
+  if (!disposed && !seenStorageChange) {
+    applySettings(settings);
+  }
+
+  return cleanupAll;
 }

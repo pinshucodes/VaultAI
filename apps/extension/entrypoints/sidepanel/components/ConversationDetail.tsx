@@ -83,6 +83,8 @@ interface ConversationDetailProps {
   entitlements: VaultEntitlements;
   dailyPdfRemaining?: number;
   defaultFrontmatter: boolean;
+  obsidianVaultName?: string;
+  obsidianFolderPrefix?: string;
   onUpdated: (conv: Conversation) => void;
   onQuotaUpdated?: () => void;
   onDelete?: (id: string) => Promise<void> | void;
@@ -96,6 +98,8 @@ export function ConversationDetail({
   entitlements,
   dailyPdfRemaining,
   defaultFrontmatter,
+  obsidianVaultName,
+  obsidianFolderPrefix,
   onUpdated,
   onQuotaUpdated,
   onDelete,
@@ -368,7 +372,11 @@ export function ConversationDetail({
     if (selectedList.length === 0) return;
     const { uri, exceedsUriLimit, markdown, filename } = buildObsidianUri(
       conversation,
-      exportOptions,
+      {
+        ...exportOptions,
+        vaultName: obsidianVaultName,
+        folderPrefix: obsidianFolderPrefix,
+      },
     );
     if (exceedsUriLimit) {
       triggerFileDownload(markdown, filename, 'text/markdown;charset=utf-8');

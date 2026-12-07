@@ -5,7 +5,7 @@ Expose your exported VaultAI browser chats (ChatGPT, Claude, Gemini, DeepSeek, P
 ## Quick Setup (`npx -y vaultai-mcp`)
 
 1. Open the VaultAI Side Panel → **Settings** (or **Bulk Export**) and click **Export All Vault for MCP (`vaultai-mcp-export.json`)**.
-2. Save the downloaded `vaultai-mcp-export.json` into `~/vaultai-exports` (or any directory set via `VAULTAI_EXPORT_DIR`).
+2. Leave the downloaded `vaultai-mcp-export*.json` in `~/Downloads` (zero-config fallback), sync directly into `~/vaultai-exports`, or set a custom `VAULTAI_EXPORT_DIR`.
 3. Add `vaultai` to your MCP config (`~/.claude.json`, Cursor `.cursor/mcp.json`, Windsurf, or Gemini CLI settings):
 
 ```json
@@ -13,14 +13,13 @@ Expose your exported VaultAI browser chats (ChatGPT, Claude, Gemini, DeepSeek, P
   "mcpServers": {
     "vaultai": {
       "command": "npx",
-      "args": ["-y", "vaultai-mcp"],
-      "env": {
-        "VAULTAI_EXPORT_DIR": "/Users/you/vaultai-exports"
-      }
+      "args": ["-y", "vaultai-mcp"]
     }
   }
 }
 ```
+
+*(Optionally add `"env": { "VAULTAI_EXPORT_DIR": "/Users/you/vaultai-exports" }` if you store snapshots outside `~/Downloads` or `~/vaultai-exports`.)*
 
 ## Local Monorepo / Source Setup
 

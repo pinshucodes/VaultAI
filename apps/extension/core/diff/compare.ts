@@ -7,6 +7,11 @@ export interface DiffLine {
   text: string;
 }
 
+export interface SplitDiffRow {
+  left: DiffLine | null;
+  right: DiffLine | null;
+}
+
 export interface ResponseDiffSummary {
   leftPlatform: string;
   rightPlatform: string;
@@ -142,4 +147,45 @@ export function compareConversations(
     similarityRatio: Number((sameCount / totalUniqueLines).toFixed(3)),
     lines,
   };
+}
+
+/**
+ * Aligns unified DiffLine sequences into side-by-side (split) rows, pairing
+ * contiguous removed/added hunks row-by-row for two-column comparison.
+ */
+export function buildSplitDiffRows(lines: DiffLine[]): SplitDiffRow[] {
+  const rows: SplitDiffRow[] = [];
+  let idx = 0;
+
+  while (idx < lines.length) {
+    const cur = lines[idx]!;
+    if (cur.kind === 'same') {
+      rows.push({ left: cur, right: cur });
+      idx += 1;
+      continue;
+    }
+
+    const removed: DiffLine[] = [];
+    const added: DiffLine[] = [];
+
+    while (idx < lines.length && lines[idx]!.kind !== 'same') {
+      const line = lines[idx]!;
+      if (line.kind === 'removed') {
+        removed.push(line);
+      } else {
+        added.push(line);
+      }
+      idx += 1;
+    }
+
+    const pairCount = Math.max(removed.length, added.length);
+    for (let k = 0; k < pairCount; k += 1) {
+      rows.push({
+        left: removed[k] ?? null,
+        right: added[k] ?? null,
+      });
+    }
+  }
+
+  return rows;
 }

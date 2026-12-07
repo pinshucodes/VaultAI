@@ -1,51 +1,20 @@
 #!/usr/bin/env node
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
+import {
+  extractCodeBlocksFromMarkdown,
+  loadLocalThreads,
+  resolveExportSources,
+  threadHasCode,
+  type VaultThread,
+} from './loader.js';
 
-interface VaultCodeBlock {
-  language: string;
-  code: string;
-  filename?: string;
+const EXPORT_SOURCES = resolveExportSources(process.env.VAULTAI_EXPORT_DIR);
+
+function readVaultThreads(): VaultThread[] {
+  return loadLocalThreads(EXPORT_SOURCES);
 }
-
-interface VaultMessage {
-  id: string;
-  role: string;
-  contentMarkdown: string;
-  codeBlocks?: VaultCodeBlock[];
-}
-
-interface VaultThread {
-  id: string;
-  platform: string;
-  title: string;
-  url: string;
-  tags?: string[];
-  updatedAt?: string;
-  hasCode?: boolean;
-  messages: VaultMessage[];
-}
-
-function resolveExportDir(rawDir?: string): string {
-  const trimmed = rawDir?.trim();
-  if (!trimmed) {
-    return path.join(os.homedir(), 'vaultai-exports');
-  }
-  if (trimmed === '~') {
-    return os.homedir();
-  }
-  if (trimmed.startsWith('~/') || trimmed.startsWith('~\\')) {
-    return path.join(os.homedir(), trimmed.slice(2));
-  }
-  return path.resolve(trimmed);
-}
-
-const MAX_FILE_BYTES = 10 * 1024 * 1024; // 10 MB per export file cap
-const EXPORT_DIR = resolveExportDir(process.env.VAULTAI_EXPORT_DIR);
 
 function safeJsonStringify(data: unknown, space = 2): string {
   try {
@@ -67,74 +36,6 @@ function safeJsonStringify(data: unknown, space = 2): string {
   }
 }
 
-function extractThreadsFromParsed(parsed: unknown): VaultThread[] {
-  const candidates = Array.isArray(parsed)
-    ? parsed
-    : parsed &&
-        typeof parsed === 'object' &&
-        Array.isArray((parsed as { conversations?: unknown }).conversations)
-      ? (parsed as { conversations: unknown[] }).conversations
-      : [parsed];
-
-  const valid: VaultThread[] = [];
-  for (const item of candidates) {
-    if (!item || typeof item !== 'object') continue;
-    const t = item as Partial<VaultThread>;
-    if (typeof t.id === 'string' && t.id && typeof t.title === 'string' && t.title && Array.isArray(t.messages)) {
-      valid.push(t as VaultThread);
-    }
-  }
-  return valid;
-}
-
-function toTimestampMs(value: unknown): number {
-  if (typeof value === 'number' && Number.isFinite(value)) return value;
-  if (typeof value === 'string' && value.trim()) {
-    const parsed = Date.parse(value);
-    if (Number.isFinite(parsed)) return parsed;
-  }
-  return 0;
-}
-
-function loadLocalThreads(): VaultThread[] {
-  try {
-    if (!fs.existsSync(EXPORT_DIR)) return [];
-    const realBaseDir = fs.realpathSync(EXPORT_DIR);
-    const dirStat = fs.statSync(realBaseDir);
-    if (!dirStat.isDirectory()) return [];
-
-    const threadsById = new Map<string, VaultThread>();
-
-    for (const entry of fs.readdirSync(realBaseDir)) {
-      if (!entry.endsWith('.json') || entry.endsWith('.enc.json')) continue;
-      const fullPath = path.resolve(realBaseDir, entry);
-      // Path traversal prevention: verify strictly contained within realBaseDir
-      if (!fullPath.startsWith(realBaseDir + path.sep)) continue;
-
-      try {
-        const stat = fs.lstatSync(fullPath);
-        if (!stat.isFile() || stat.isSymbolicLink() || stat.size > MAX_FILE_BYTES) {
-          continue;
-        }
-        const parsed: unknown = JSON.parse(fs.readFileSync(fullPath, 'utf-8'));
-        for (const t of extractThreadsFromParsed(parsed)) {
-          const existing = threadsById.get(t.id);
-          if (!existing || toTimestampMs(t.updatedAt) >= toTimestampMs(existing.updatedAt)) {
-            threadsById.set(t.id, t);
-          }
-        }
-      } catch {
-        // Ignore non-VaultAI or malformed JSON files
-      }
-    }
-    return Array.from(threadsById.values()).sort(
-      (a, b) => toTimestampMs(b.updatedAt) - toTimestampMs(a.updatedAt),
-    );
-  } catch {
-    return [];
-  }
-}
-
 const server = new McpServer({
   name: 'vaultai-mcp',
   version: '1.0.0',
@@ -142,13 +43,13 @@ const server = new McpServer({
 
 server.tool(
   'list_threads',
-  'List recently exported VaultAI conversations stored in VAULTAI_EXPORT_DIR.',
+  'List recently exported VaultAI conversations stored in VAULTAI_EXPORT_DIR, ~/vaultai-exports, or ~/Downloads/vaultai-mcp-export*.json.',
   {
     platform: z.string().max(100).optional(),
     limit: z.number().int().min(1).max(50).optional(),
   },
   async ({ platform, limit }) => {
-    const items = loadLocalThreads()
+    const items = readVaultThreads()
       .filter((t) => (!platform ? true : (t.platform || '').toLowerCase() === platform.toLowerCase()))
       .slice(0, limit ?? 20)
       .map((t) => ({
@@ -165,31 +66,6 @@ server.tool(
   },
 );
 
-function extractCodeBlocksFromMarkdown(md: string): VaultCodeBlock[] {
-  const blocks: VaultCodeBlock[] = [];
-  const normalized = md.replace(/\r\n/g, '\n');
-  const regex = /^(`{3,})([a-z0-9_+#.-]*)[^\n`]*\n([\s\S]*?)^\1[ \t]*$/gim;
-  for (const match of normalized.matchAll(regex)) {
-    const code = (match[3] ?? '').trimEnd();
-    if (!code) continue;
-    blocks.push({
-      language: (match[2] || 'text').toLowerCase(),
-      code,
-    });
-  }
-  return blocks;
-}
-
-function threadHasCode(t: VaultThread): boolean {
-  if (t.hasCode) return true;
-  if (!Array.isArray(t.messages)) return false;
-  return t.messages.some(
-    (m) =>
-      (Array.isArray(m?.codeBlocks) && m.codeBlocks.length > 0) ||
-      (typeof m?.contentMarkdown === 'string' && extractCodeBlocksFromMarkdown(m.contentMarkdown).length > 0),
-  );
-}
-
 server.tool(
   'search_vault',
   'Search locally exported VaultAI conversations from ChatGPT, Claude, Gemini, DeepSeek, Perplexity, Grok, and NotebookLM.',
@@ -200,7 +76,7 @@ server.tool(
   },
   async ({ query, platform, hasCode }) => {
     const tokens = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
-    const matches = loadLocalThreads()
+    const matches = readVaultThreads()
       .filter((t) => (!platform ? true : (t.platform || '').toLowerCase() === platform.toLowerCase()))
       .filter((t) => (hasCode ? threadHasCode(t) : true))
       .filter((t) => {
@@ -234,7 +110,7 @@ server.tool(
   'Retrieve the full Markdown transcript of a saved VaultAI conversation by ID.',
   { conversationId: z.string().min(1).max(200).regex(/^[a-zA-Z0-9_\-.:]+$/, 'Invalid conversation ID format') },
   async ({ conversationId }) => {
-    const thread = loadLocalThreads().find((t) => t.id === conversationId);
+    const thread = readVaultThreads().find((t) => t.id === conversationId);
     if (!thread) {
       return {
         content: [{ type: 'text', text: `Thread not found: ${conversationId}` }],
@@ -262,7 +138,7 @@ server.tool(
     language: z.string().max(100).optional(),
   },
   async ({ conversationId, language }) => {
-    const thread = loadLocalThreads().find((t) => t.id === conversationId);
+    const thread = readVaultThreads().find((t) => t.id === conversationId);
     if (!thread) {
       return {
         content: [{ type: 'text', text: `Thread not found: ${conversationId}` }],

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ExternalLink, GitCompare, Lock } from 'lucide-react';
-import { compareConversations } from '@/core/diff/compare';
+import { Columns2, ExternalLink, GitCompare, Lock, Rows3 } from 'lucide-react';
+import { buildSplitDiffRows, compareConversations } from '@/core/diff/compare';
 import { DODO_CONFIG } from '@/core/licensing/dodo';
 import type { VaultEntitlements } from '@/core/licensing/entitlements';
 import type { Conversation } from '@/core/schema/conversation';
@@ -22,6 +22,7 @@ export function ComparePanel({
   const [rightId, setRightId] = useState(
     conversations[1]?.id ?? conversations[0]?.id ?? '',
   );
+  const [diffMode, setDiffMode] = useState<'split' | 'unified'>('split');
 
   useEffect(() => {
     if (conversations.length === 0) return;
@@ -40,6 +41,11 @@ export function ComparePanel({
     if (!left || !right) return null;
     return compareConversations(left, right);
   }, [left, right]);
+
+  const splitRows = useMemo(
+    () => (diff ? buildSplitDiffRows(diff.lines) : []),
+    [diff],
+  );
 
   return (
     <div className="space-y-3">
@@ -109,11 +115,12 @@ export function ComparePanel({
         </p>
       ) : (
         <>
-          <div className="grid grid-cols-1 gap-1.5 rounded-lg border border-slate-800 bg-slate-900/70 p-2.5">
+          <div className="grid grid-cols-2 gap-1.5 rounded-lg border border-slate-800 bg-slate-900/70 p-2">
             <select
               value={leftId}
               onChange={(e) => setLeftId(e.target.value)}
-              className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-[11px] text-slate-200"
+              aria-label="Base conversation"
+              className="min-w-0 rounded border border-slate-700 bg-slate-950 px-2 py-1 text-[11px] text-slate-200"
             >
               {conversations.map((c) => (
                 <option key={c.id} value={c.id}>
@@ -124,7 +131,8 @@ export function ComparePanel({
             <select
               value={rightId}
               onChange={(e) => setRightId(e.target.value)}
-              className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-[11px] text-slate-200"
+              aria-label="Compare conversation"
+              className="min-w-0 rounded border border-slate-700 bg-slate-950 px-2 py-1 text-[11px] text-slate-200"
             >
               {conversations.map((c) => (
                 <option key={c.id} value={c.id}>
@@ -157,23 +165,106 @@ export function ComparePanel({
                 </div>
               </div>
 
-              <div className="max-h-96 overflow-auto rounded-lg border border-slate-800 bg-slate-950 p-2 font-mono text-[11px] leading-relaxed">
-                {diff.lines.map((line, idx) => (
-                  <div
-                    key={`${line.kind}-${idx}`}
-                    className={`whitespace-pre-wrap break-words px-1.5 py-0.5 ${
-                      line.kind === 'added'
-                        ? 'bg-emerald-500/15 text-emerald-300'
-                        : line.kind === 'removed'
-                          ? 'bg-rose-500/15 text-rose-300'
-                          : 'text-slate-400'
+              <div className="flex items-center justify-between text-[10px]">
+                <span className="text-slate-400">Diff layout</span>
+                <div className="inline-flex rounded-md border border-slate-800 bg-slate-900 p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setDiffMode('split')}
+                    className={`inline-flex items-center gap-1 rounded px-2 py-0.5 font-medium ${
+                      diffMode === 'split'
+                        ? 'bg-slate-800 text-white'
+                        : 'text-slate-400 hover:text-slate-200'
                     }`}
                   >
-                    {line.kind === 'added' ? '+ ' : line.kind === 'removed' ? '- ' : '  '}
-                    {line.text}
-                  </div>
-                ))}
+                    <Columns2 className="h-3 w-3" /> Side-by-Side
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDiffMode('unified')}
+                    className={`inline-flex items-center gap-1 rounded px-2 py-0.5 font-medium ${
+                      diffMode === 'unified'
+                        ? 'bg-slate-800 text-white'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <Rows3 className="h-3 w-3" /> Unified
+                  </button>
+                </div>
               </div>
+
+              {diffMode === 'split' ? (
+                <div className="max-h-96 overflow-auto rounded-lg border border-slate-800 bg-slate-950 font-mono text-[10px] leading-relaxed">
+                  <div className="sticky top-0 z-10 grid grid-cols-2 border-b border-slate-800 bg-slate-900/95 text-[10px] font-semibold text-slate-300">
+                    <div className="truncate border-r border-slate-800 px-2 py-1">
+                      {diff.leftPlatform.toUpperCase()} (Base)
+                    </div>
+                    <div className="truncate px-2 py-1">
+                      {diff.rightPlatform.toUpperCase()} (Compare)
+                    </div>
+                  </div>
+                  <div className="divide-y divide-slate-900/60">
+                    {splitRows.map((row, idx) => (
+                      <div key={idx} className="grid grid-cols-2">
+                        <div
+                          className={`min-w-0 whitespace-pre-wrap break-words border-r border-slate-800/80 px-1.5 py-0.5 ${
+                            row.left?.kind === 'removed'
+                              ? 'bg-rose-500/15 text-rose-300'
+                              : row.left
+                                ? 'text-slate-400'
+                                : 'bg-slate-950/60 text-slate-700'
+                          }`}
+                        >
+                          {row.left ? (
+                            <>
+                              {row.left.kind === 'removed' ? '- ' : '  '}
+                              {row.left.text}
+                            </>
+                          ) : (
+                            '\u00A0'
+                          )}
+                        </div>
+                        <div
+                          className={`min-w-0 whitespace-pre-wrap break-words px-1.5 py-0.5 ${
+                            row.right?.kind === 'added'
+                              ? 'bg-emerald-500/15 text-emerald-300'
+                              : row.right
+                                ? 'text-slate-400'
+                                : 'bg-slate-950/60 text-slate-700'
+                          }`}
+                        >
+                          {row.right ? (
+                            <>
+                              {row.right.kind === 'added' ? '+ ' : '  '}
+                              {row.right.text}
+                            </>
+                          ) : (
+                            '\u00A0'
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <div className="max-h-96 overflow-auto rounded-lg border border-slate-800 bg-slate-950 p-2 font-mono text-[11px] leading-relaxed">
+                  {diff.lines.map((line, idx) => (
+                    <div
+                      key={`${line.kind}-${idx}`}
+                      className={`whitespace-pre-wrap break-words px-1.5 py-0.5 ${
+                        line.kind === 'added'
+                          ? 'bg-emerald-500/15 text-emerald-300'
+                          : line.kind === 'removed'
+                            ? 'bg-rose-500/15 text-rose-300'
+                            : 'text-slate-400'
+                      }`}
+                    >
+                      {line.kind === 'added' ? '+ ' : line.kind === 'removed' ? '- ' : '  '}
+                      {line.text}
+                    </div>
+                  ))}
+                </div>
+              )}
             </>
           )}
         </>
