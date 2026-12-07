@@ -910,4 +910,102 @@ describe('Post-Audit Issues (3.2 Obsidian URI, 3.3 BYOK Semantic, 3.4 Bulk Scope
       (globalThis as { chrome?: unknown }).chrome = origChrome;
     }
   });
+
+  it('quick-save unmount mid-save never schedules a stale resetTimer or mutates detached button DOM', async () => {
+    const storageMap: Record<string, unknown> = {
+      [SETTINGS_KEY]: { ...DEFAULT_SETTINGS, showQuickSaveButton: true, slashCommandsEnabled: false },
+    };
+    const storageListeners = new Set<
+      (changes: Record<string, { newValue?: unknown }>, areaName: string) => void
+    >();
+    let resolveSendMessage!: (val: { ok: boolean }) => void;
+    const sendMessageMock = vi.fn(
+      () =>
+        new Promise<{ ok: boolean }>((resolve) => {
+          resolveSendMessage = resolve;
+        }),
+    );
+
+    const origChrome = (globalThis as { chrome?: unknown }).chrome;
+    (globalThis as { chrome: unknown }).chrome = {
+      runtime: {
+        id: 'test-ext',
+        sendMessage: sendMessageMock,
+        onMessage: { addListener: vi.fn(), removeListener: vi.fn() },
+      },
+      storage: {
+        local: {
+          get: vi.fn(async (k: string) => ({ [k]: storageMap[k] })),
+          set: vi.fn(async (obj: Record<string, unknown>) => Object.assign(storageMap, obj)),
+        },
+        onChanged: {
+          addListener: vi.fn((fn) => storageListeners.add(fn)),
+          removeListener: vi.fn((fn) => storageListeners.delete(fn)),
+        },
+      },
+    };
+
+    const mockAdapter: PlatformAdapter = {
+      platform: 'claude',
+      matchesUrl: () => true,
+      detectConversation: () => true,
+      getMetadata: () => ({ externalId: 't_mid', url: 'https://claude.ai/chat/t_mid', title: 'Test', model: null }),
+      extractMessages: () => [
+        { id: 'm1', role: 'user', contentMarkdown: 'Hi', timestamp: '2026-12-07T00:00:00.000Z', codeBlocks: [] },
+      ],
+      capture: () => ({
+        platform: 'claude',
+        externalId: 't_mid',
+        url: 'https://claude.ai/chat/t_mid',
+        title: 'Test',
+        model: null,
+        hasCode: false,
+        messages: [
+          { id: 'm1', role: 'user', contentMarkdown: 'Hi', timestamp: '2026-12-07T00:00:00.000Z', codeBlocks: [] },
+        ],
+        capturedAt: new Date().toISOString(),
+      }),
+    };
+
+    const emitSettings = (patch: Partial<VaultSettings>) => {
+      const next = { ...DEFAULT_SETTINGS, ...patch };
+      storageMap[SETTINGS_KEY] = next;
+      for (const listener of storageListeners) {
+        listener({ [SETTINGS_KEY]: { newValue: next } }, 'local');
+      }
+    };
+
+    let cleanup: (() => void) | null = null;
+    const setTimeoutSpy = vi.spyOn(globalThis, 'setTimeout');
+    try {
+      cleanup = await initContentEnhancements(mockAdapter);
+      const host = document.getElementById('vaultai-quick-save-host');
+      expect(host).not.toBeNull();
+      const saveBtn = host!.shadowRoot?.querySelector('.save-btn') as HTMLButtonElement | null;
+      expect(saveBtn).not.toBeNull();
+
+      saveBtn!.click();
+      for (let i = 0; i < 10 && sendMessageMock.mock.calls.length === 0; i += 1) {
+        await new Promise((r) => setTimeout(r, 5));
+      }
+      expect(sendMessageMock).toHaveBeenCalledTimes(1);
+      expect(saveBtn!.textContent).toBe('Saving…');
+
+      const resetTimersBeforeUnmount = setTimeoutSpy.mock.calls.filter((c) => c[1] === 2200).length;
+      emitSettings({ showQuickSaveButton: false, slashCommandsEnabled: false });
+      expect(document.getElementById('vaultai-quick-save-host')).toBeNull();
+
+      resolveSendMessage({ ok: true });
+      await new Promise((r) => setTimeout(r, 10));
+
+      const resetTimersAfterUnmount = setTimeoutSpy.mock.calls.filter((c) => c[1] === 2200).length;
+      expect(resetTimersAfterUnmount).toBe(resetTimersBeforeUnmount);
+      expect(saveBtn!.textContent).toBe('Saving…');
+    } finally {
+      setTimeoutSpy.mockRestore();
+      cleanup?.();
+      document.getElementById('vaultai-quick-save-host')?.remove();
+      (globalThis as { chrome?: unknown }).chrome = origChrome;
+    }
+  });
 });

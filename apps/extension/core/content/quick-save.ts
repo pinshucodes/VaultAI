@@ -215,10 +215,11 @@ function mountQuickSaveButton(
   wrap.appendChild(pill);
 
   let isSaving = false;
+  let isUnmounted = false;
   let resetTimer: ReturnType<typeof setTimeout> | null = null;
 
   const runSave = (fullScroll: boolean) => {
-    if (isSaving) return;
+    if (isSaving || isUnmounted) return;
     isSaving = true;
     if (resetTimer) {
       clearTimeout(resetTimer);
@@ -229,23 +230,30 @@ function mountQuickSaveButton(
       pill.removeAttribute('data-state');
       try {
         const res = await onSave({ fullScroll });
+        if (isUnmounted) return;
         button.textContent = `Saved ✓`;
         pill.setAttribute('data-state', 'saved');
         warnBar.style.display = res.potentiallyTruncated ? 'flex' : 'none';
       } catch {
+        if (isUnmounted) return;
         button.textContent = 'Save failed';
         pill.setAttribute('data-state', 'error');
       } finally {
         isSaving = false;
-        resetTimer = setTimeout(() => {
-          button.textContent = 'Save to VaultAI';
-          pill.removeAttribute('data-state');
-        }, 2200);
+        if (!isUnmounted) {
+          resetTimer = setTimeout(() => {
+            resetTimer = null;
+            if (isUnmounted) return;
+            button.textContent = 'Save to VaultAI';
+            pill.removeAttribute('data-state');
+          }, 2200);
+        }
       }
     })();
   };
 
   const unmount = () => {
+    isUnmounted = true;
     if (resetTimer) {
       clearTimeout(resetTimer);
       resetTimer = null;
@@ -548,6 +556,8 @@ export async function initContentEnhancements(adapter: PlatformAdapter): Promise
     } else {
       document.getElementById(HOST_ID)?.remove();
     }
+    window.removeEventListener('beforeunload', cleanupAll);
+    window.removeEventListener('pagehide', cleanupAll);
     window.removeEventListener('popstate', handleNavigation);
     chrome.storage?.onChanged?.removeListener(storageListener);
     chrome.runtime.onMessage?.removeListener?.(runtimeMessageListener);

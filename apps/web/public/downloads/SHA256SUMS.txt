@@ -1,2 +1,2 @@
-eacc8a166da2f72c46bf0338118fbf730fdbb4211b417a714ffc4e6154f7f0c1  vaultai-extension-1.0.0-chrome.zip
-eacc8a166da2f72c46bf0338118fbf730fdbb4211b417a714ffc4e6154f7f0c1  vaultai-extension-1.0.0-edge.zip
+75f21ffc88aa148f1417c2a34a69cdef43d0697427bf1af8857df9b645dea6d0  vaultai-extension-1.0.0-chrome.zip
+75f21ffc88aa148f1417c2a34a69cdef43d0697427bf1af8857df9b645dea6d0  vaultai-extension-1.0.0-edge.zip
