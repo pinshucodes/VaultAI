@@ -1,5 +1,17 @@
 import { z } from 'zod';
 import { generateUuidV7 } from '../schema/conversation';
+import {
+  PROMPTS_STORAGE_KEY,
+  listPrompts,
+  type PromptTemplate,
+} from './template';
+
+export {
+  extractTemplateVariables,
+  listPrompts,
+  renderPromptTemplate,
+  type PromptTemplate,
+} from './template';
 
 export const PromptTemplateSchema = z.object({
   id: z.string().min(1),
@@ -10,36 +22,6 @@ export const PromptTemplateSchema = z.object({
   createdAt: z.string().datetime(),
   updatedAt: z.string().datetime(),
 });
-
-export type PromptTemplate = z.infer<typeof PromptTemplateSchema>;
-
-const PROMPTS_STORAGE_KEY = 'vaultai_prompt_library_v1';
-
-export function extractTemplateVariables(template: string): string[] {
-  const matches = template.matchAll(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g);
-  return Array.from(new Set(Array.from(matches, (m) => m[1]!).filter(Boolean)));
-}
-
-export function renderPromptTemplate(
-  template: string,
-  values: Record<string, string>,
-): string {
-  return template.replace(
-    /\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g,
-    (_match, key: string) => values[key] ?? `{{${key}}}`,
-  );
-}
-
-export async function listPrompts(): Promise<PromptTemplate[]> {
-  try {
-    const stored = await chrome.storage.local.get(PROMPTS_STORAGE_KEY);
-    const list = stored[PROMPTS_STORAGE_KEY];
-    const parsed = z.array(PromptTemplateSchema).safeParse(list);
-    return parsed.success ? parsed.data : [];
-  } catch {
-    return [];
-  }
-}
 
 export async function savePrompt(
   input: {

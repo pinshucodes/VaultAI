@@ -35,9 +35,9 @@ const FAQ_DATA: FaqItem[] = [
       'Yes! VaultAI includes built-in importers for official ChatGPT data export ZIP archives (`conversations.json`) and Claude export files. You can backfill years of conversational history into your local IndexedDB vault in seconds.',
   },
   {
-    question: 'How does the Lifetime Pro license work across multiple devices?',
+    question: 'How does the Pro / Lifetime license work across multiple devices and offline?',
     answer:
-      'Your Lifetime Pro license key allows simultaneous activation across up to 3 personal browser profiles or machines (e.g., your work laptop, home desktop, and secondary browser). Payments, currency conversions, and invoices are handled securely by Dodo Payments.',
+      'Every VaultAI Pro or Lifetime Pro license key from Dodo Payments supports simultaneous activation on up to 3 personal browser profiles or machines (you can deactivate a browser in Settings anytime to free a slot). Once activated, VaultAI includes a 7-day offline grace period so Pro exports keep working seamlessly on flights or offline networks without constant license pings.',
   },
 ];
 

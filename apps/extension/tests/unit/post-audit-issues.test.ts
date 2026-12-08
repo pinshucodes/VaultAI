@@ -3,17 +3,14 @@ import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  embedText,
-  GEMINI_EMBEDDING_MODEL,
-  saveByokConfig,
-  semanticSearchConversations,
-} from '@/core/ai/byok';
+import { getByokConfig, embedText, GEMINI_EMBEDDING_MODEL, saveByokConfig, semanticSearchConversations } from '@/core/ai/byok';
+import { getNotionConfig, saveNotionConfig } from '@/core/integrations/notion';
 import { buildSplitDiffRows, diffMarkdownLines } from '@/core/diff/compare';
 import { initContentEnhancements } from '@/core/content/quick-save';
 import * as slashPaletteModule from '@/core/content/slash-palette';
 import type { PlatformAdapter } from '@/core/adapters/types';
 import { getEntitlements } from '@/core/licensing/entitlements';
+import { isDodoTestMode } from '@/core/licensing/dodo';
 import type { Conversation, LicenseState } from '@/core/schema/conversation';
 import { VaultSearchEngine } from '@/core/search/indexer';
 import { upsertConversation, VaultDatabase } from '@/core/storage/db';
@@ -1007,5 +1004,236 @@ describe('Post-Audit Issues (3.2 Obsidian URI, 3.3 BYOK Semantic, 3.4 Bulk Scope
       document.getElementById('vaultai-quick-save-host')?.remove();
       (globalThis as { chrome?: unknown }).chrome = origChrome;
     }
+  });
+
+  it('FIX-01 & FIX-03: requests optional host permissions on-demand for Notion & BYOK and handles decline cleanly', async () => {
+    const storageMap: Record<string, unknown> = {};
+    const grantedOrigins = new Set<string>();
+    let allowNextRequest = false;
+    const containsSpy = vi.fn(async ({ origins }: { origins?: string[] }) =>
+      Boolean(origins?.every((o) => grantedOrigins.has(o))),
+    );
+    const requestSpy = vi.fn(async ({ origins }: { origins?: string[] }) => {
+      if (allowNextRequest && origins) {
+        origins.forEach((o) => grantedOrigins.add(o));
+        return true;
+      }
+      return false;
+    });
+
+    const origChrome = (globalThis as { chrome?: unknown }).chrome;
+    const prevAct = (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean })
+      .IS_REACT_ACT_ENVIRONMENT;
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+    (globalThis as { chrome: unknown }).chrome = {
+      storage: {
+        local: {
+          get: vi.fn(async (k: string) => ({ [k]: storageMap[k] })),
+          set: vi.fn(async (obj: Record<string, unknown>) => Object.assign(storageMap, obj)),
+          remove: vi.fn(async (k: string) => {
+            delete storageMap[k];
+          }),
+        },
+      },
+      permissions: {
+        contains: containsSpy,
+        request: requestSpy,
+      },
+    };
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    const setInputValue = (input: HTMLInputElement, val: string) => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+      setter?.call(input, val);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+
+    try {
+      await act(async () => {
+        root.render(
+          createElement(SettingsModal, {
+            license: PRO_LICENSE,
+            entitlements: getEntitlements(PRO_LICENSE),
+            onLicenseChanged: () => {},
+            onVaultImported: () => {},
+            onClose: () => {},
+          }),
+        );
+        await new Promise((r) => setTimeout(r, 15));
+      });
+
+      const notionTokenInput = container.querySelector(
+        'input[placeholder*="Notion Integration Token"]',
+      ) as HTMLInputElement;
+      const notionDbInput = container.querySelector(
+        'input[placeholder="Notion Database ID"]',
+      ) as HTMLInputElement;
+      const saveNotionBtn = Array.from(container.querySelectorAll('button')).find(
+        (b) => b.textContent?.trim() === 'Save Notion Config',
+      ) as HTMLButtonElement;
+
+      // 1. Declining Notion permission shows clean error and does NOT save config
+      await act(async () => {
+        setInputValue(notionTokenInput, 'ntn_test_token');
+        setInputValue(notionDbInput, 'db_test_123');
+      });
+      await act(async () => {
+        saveNotionBtn.click();
+        await new Promise((r) => setTimeout(r, 10));
+      });
+      expect(containsSpy).toHaveBeenCalledWith({ origins: ['https://api.notion.com/*'] });
+      expect(requestSpy).toHaveBeenCalledWith({ origins: ['https://api.notion.com/*'] });
+      expect(container.textContent).toContain('Host permission for https://api.notion.com/* was declined');
+      expect(await getNotionConfig()).toBeNull();
+
+      // 2. Granting Notion permission saves config cleanly
+      allowNextRequest = true;
+      await act(async () => {
+        saveNotionBtn.click();
+        await new Promise((r) => setTimeout(r, 10));
+      });
+      expect(await getNotionConfig()).toEqual({
+        token: 'ntn_test_token',
+        databaseId: 'db_test_123',
+      });
+
+      // 3. Clearing Notion config does NOT trigger chrome.permissions.request
+      const reqCountAfterNotion = requestSpy.mock.calls.length;
+      await act(async () => {
+        setInputValue(notionTokenInput, '');
+        setInputValue(notionDbInput, '');
+      });
+      await act(async () => {
+        saveNotionBtn.click();
+        await new Promise((r) => setTimeout(r, 10));
+      });
+      expect(requestSpy.mock.calls.length).toBe(reqCountAfterNotion);
+
+      // 4. BYOK Gemini permission decline blocks save; grant saves key; OpenAI requests api.openai.com
+      const byokInput = container.querySelector(
+        'input[placeholder="BYOK API Key"]',
+      ) as HTMLInputElement;
+      const saveByokBtn = Array.from(container.querySelectorAll('button')).find(
+        (b) => b.textContent?.trim() === 'Save BYOK Key',
+      ) as HTMLButtonElement;
+
+      allowNextRequest = false;
+      await act(async () => {
+        setInputValue(byokInput, 'AIza_test_key');
+      });
+      await act(async () => {
+        saveByokBtn.click();
+        await new Promise((r) => setTimeout(r, 10));
+      });
+      expect(requestSpy).toHaveBeenCalledWith({
+        origins: ['https://generativelanguage.googleapis.com/*'],
+      });
+      expect(container.textContent).toContain(
+        'Host permission for https://generativelanguage.googleapis.com/* was declined',
+      );
+      expect(await getByokConfig()).toBeNull();
+
+      allowNextRequest = true;
+      await act(async () => {
+        saveByokBtn.click();
+        await new Promise((r) => setTimeout(r, 10));
+      });
+      expect(await getByokConfig()).toEqual({ provider: 'gemini', apiKey: 'AIza_test_key' });
+
+      // 4b. Switching BYOK provider to OpenAI requests https://api.openai.com/* on-demand
+      const providerSelect = container.querySelector('select') as HTMLSelectElement;
+      expect(providerSelect).toBeDefined();
+      allowNextRequest = false;
+      await act(async () => {
+        const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set;
+        setter?.call(providerSelect, 'openai');
+        providerSelect.dispatchEvent(new Event('change', { bubbles: true }));
+        setInputValue(byokInput, 'sk-openai-test-key');
+      });
+      await act(async () => {
+        saveByokBtn.click();
+        await new Promise((r) => setTimeout(r, 10));
+      });
+      expect(requestSpy).toHaveBeenCalledWith({
+        origins: ['https://api.openai.com/*'],
+      });
+      expect(container.textContent).toContain(
+        'Host permission for https://api.openai.com/* was declined',
+      );
+      expect(await getByokConfig()).toEqual({ provider: 'gemini', apiKey: 'AIza_test_key' });
+
+      allowNextRequest = true;
+      await act(async () => {
+        saveByokBtn.click();
+        await new Promise((r) => setTimeout(r, 10));
+      });
+      expect(await getByokConfig()).toEqual({ provider: 'openai', apiKey: 'sk-openai-test-key' });
+
+      // 5. ConversationDetail Notion push & AI Tag check permissions before fetch when revoked
+      grantedOrigins.delete('https://api.notion.com/*');
+      grantedOrigins.delete('https://api.openai.com/*');
+      await saveNotionConfig({ token: 'ntn_live', databaseId: 'db_live' });
+      allowNextRequest = false;
+      const origFetch = globalThis.fetch;
+      const fetchSpy = vi.fn() as unknown as typeof fetch;
+      globalThis.fetch = fetchSpy;
+
+      try {
+        await act(async () => {
+          root.render(
+            createElement(ConversationDetail, {
+              conversation: makeConv('c_not_perm', 'Notion Perm', 'Test'),
+              folders: [],
+              entitlements: getEntitlements(PRO_LICENSE),
+              defaultFrontmatter: true,
+              onUpdated: () => {},
+              onOpenUpgrade: () => {},
+              onBack: () => {},
+            }),
+          );
+          await new Promise((r) => setTimeout(r, 10));
+        });
+
+        const notionPushBtn = Array.from(container.querySelectorAll('button')).find(
+          (b) => b.textContent?.trim() === 'Notion',
+        ) as HTMLButtonElement;
+        expect(notionPushBtn).toBeDefined();
+        await act(async () => {
+          notionPushBtn.click();
+          await new Promise((r) => setTimeout(r, 10));
+        });
+        expect(fetchSpy).not.toHaveBeenCalled();
+        expect(container.textContent).toContain('Host permission for https://api.notion.com/* was declined');
+
+        const aiTagBtn = Array.from(container.querySelectorAll('button')).find(
+          (b) => b.textContent?.trim() === 'AI Tag',
+        ) as HTMLButtonElement;
+        expect(aiTagBtn).toBeDefined();
+        await act(async () => {
+          aiTagBtn.click();
+          await new Promise((r) => setTimeout(r, 10));
+        });
+        expect(fetchSpy).not.toHaveBeenCalled();
+        expect(container.textContent).toContain('Host permission for https://api.openai.com/* was declined');
+      } finally {
+        globalThis.fetch = origFetch;
+      }
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      container.remove();
+      (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = prevAct;
+      (globalThis as { chrome?: unknown }).chrome = origChrome;
+    }
+  });
+
+  it('FIX-04: isDodoTestMode returns false in production live Dodo config', () => {
+    expect(isDodoTestMode()).toBe(false);
   });
 });

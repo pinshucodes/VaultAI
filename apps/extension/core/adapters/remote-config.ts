@@ -1,17 +1,15 @@
 import { RemoteSelectorResponseSchema } from '../security/sanitize';
-import { DEFAULT_SELECTOR_MAP, mergeRemoteSelectorMap } from './selectors';
+import {
+  REMOTE_SELECTORS_KEY,
+  type CachedSelectorConfig,
+} from './selector-cache';
 import type { SelectorMap } from './types';
 
-const REMOTE_SELECTORS_KEY = 'vaultai_remote_selectors_v1';
+export { getEffectiveSelectorMap, type CachedSelectorConfig } from './selector-cache';
+
 const DEFAULT_ENDPOINT =
   import.meta.env.VITE_SELECTOR_CONFIG_URL ||
   'https://vaultai-worker-prod.contact-priyanshushekhar.workers.dev/v1/selectors';
-
-export interface CachedSelectorConfig {
-  version: string;
-  fetchedAt: string;
-  selectors: SelectorMap;
-}
 
 /**
  * Fetches passive CSS selector JSON from Cloudflare Worker (zero executable code,
@@ -43,15 +41,5 @@ export async function syncRemoteSelectorConfig(
     return cached;
   } catch {
     return null;
-  }
-}
-
-export async function getEffectiveSelectorMap(): Promise<SelectorMap> {
-  try {
-    const stored = await chrome.storage.local.get(REMOTE_SELECTORS_KEY);
-    const cached = stored[REMOTE_SELECTORS_KEY] as CachedSelectorConfig | undefined;
-    return mergeRemoteSelectorMap(DEFAULT_SELECTOR_MAP, cached?.selectors);
-  } catch {
-    return DEFAULT_SELECTOR_MAP;
   }
 }

@@ -110,27 +110,27 @@ export default function PricingSection({ monthlyUrl, annualUrl, lifetimeUrl }: P
               <div className="space-y-3 border-t border-slate-800/80 pt-6 text-xs text-slate-300">
                 <div className="flex items-center gap-2.5">
                   <Check className="w-4 h-4 text-emerald-400 shrink-0" />
-                  <span>All 7 platforms (ChatGPT, Claude, Gemini, DeepSeek, Perplexity, Grok, NotebookLM)</span>
+                  <span>All 7 AI platforms (ChatGPT, Claude, Gemini, DeepSeek, Perplexity, Grok, NotebookLM)</span>
                 </div>
                 <div className="flex items-center gap-2.5">
                   <Check className="w-4 h-4 text-emerald-400 shrink-0" />
-                  <span>Unlimited local folders, tags &amp; saved slash prompts</span>
+                  <span>Alt+S instant capture, Selective Turn Picker &amp; unlimited folders, tags, and slash prompts</span>
                 </div>
                 <div className="flex items-center gap-2.5">
                   <Check className="w-4 h-4 text-emerald-400 shrink-0" />
-                  <span>BYOK AI Auto-Title &amp; Auto-Tag (bring your Gemini/OpenAI key)</span>
+                  <span>BYOK AI Auto-Title, Auto-Tag &amp; Semantic Search (bring your Gemini/OpenAI key)</span>
                 </div>
                 <div className="flex items-center gap-2.5">
                   <Check className="w-4 h-4 text-emerald-400 shrink-0" />
-                  <span>2 watermarked Minimal Styled KaTeX PDFs / day + 3-thread MCP snapshot</span>
+                  <span>2 watermarked Minimal Styled KaTeX PDFs / day + local MCP preview (up to 3 threads)</span>
                 </div>
                 <div className="flex items-center gap-2.5">
                   <Check className="w-4 h-4 text-emerald-400 shrink-0" />
-                  <span>Single-chat .md, .txt, .json &amp; obsidian:// URI export</span>
+                  <span>Obsidian YAML Markdown (.md), Plain Text (.txt), JSON &amp; obsidian:// URI export</span>
                 </div>
                 <div className="flex items-center gap-2.5">
                   <Check className="w-4 h-4 text-emerald-400 shrink-0" />
-                  <span>Sub-50ms offline MiniSearch, Secret Redactor &amp; AES-256-GCM backup</span>
+                  <span>Sub-50ms offline MiniSearch, Secret &amp; PII Redactor + AES-256-GCM backup</span>
                 </div>
               </div>
             </div>
@@ -317,6 +317,62 @@ export default function PricingSection({ monthlyUrl, annualUrl, lifetimeUrl }: P
                 )}
               </a>
             </div>
+          </div>
+        </div>
+
+        {/* Competitor Lifetime Value Comparison */}
+        <div className="mt-14 max-w-5xl mx-auto rounded-2xl border border-slate-800 bg-[#070c18] p-6 sm:p-8 shadow-xl">
+          <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-2 mb-6">
+            <div>
+              <h3 className="text-lg sm:text-xl font-bold text-white">
+                Why Developers Switch to VaultAI ($39 Lifetime Early Bird)
+              </h3>
+              <p className="text-xs sm:text-sm text-slate-400 mt-1">
+                Habit-forming daily capture stays $0 forever—without paying $99–$199+ for basic lifetime export tools.
+              </p>
+            </div>
+            <span className="inline-flex items-center gap-1.5 self-start sm:self-auto px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-[11px] font-semibold text-emerald-300">
+              Save $60–$160+ vs Alternatives
+            </span>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse min-w-[540px] text-xs">
+              <thead>
+                <tr className="border-b border-slate-800 text-[11px] uppercase tracking-wider text-slate-400">
+                  <th className="py-3 pr-4">Tool</th>
+                  <th className="py-3 px-4">Lifetime Price</th>
+                  <th className="py-3 px-4">Privacy &amp; Permissions</th>
+                  <th className="py-3 pl-4">Developer &amp; Export Stack</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800/70">
+                <tr className="bg-blue-950/25">
+                  <td className="py-3.5 pr-4 font-bold text-white">
+                    VaultAI <span className="ml-1 text-[10px] font-semibold text-blue-300">(Early Bird)</span>
+                  </td>
+                  <td className="py-3.5 px-4 font-extrabold text-emerald-400">$39 once</td>
+                  <td className="py-3.5 px-4 text-slate-200">
+                    Zero login, 100% IndexedDB, 7 narrow host permissions (no &lt;all_urls&gt;)
+                  </td>
+                  <td className="py-3.5 pl-4 text-slate-200">
+                    7 LLMs, KaTeX PDF, DOCX, Code ZIP, CONTEXT.md, Direct Folder Sync, Notion, Local MCP
+                  </td>
+                </tr>
+                <tr>
+                  <td className="py-3.5 pr-4 font-semibold text-slate-300">Echoes</td>
+                  <td className="py-3.5 px-4 font-mono text-slate-400">$199.99 once</td>
+                  <td className="py-3.5 px-4 text-slate-400">Account / cloud-centric workflow</td>
+                  <td className="py-3.5 pl-4 text-slate-400">Search &amp; export without local MCP stdio or client-side DOCX/Secret Shield</td>
+                </tr>
+                <tr>
+                  <td className="py-3.5 pr-4 font-semibold text-slate-300">AI Toolbox</td>
+                  <td className="py-3.5 px-4 font-mono text-slate-400">$99–$199 once</td>
+                  <td className="py-3.5 px-4 text-slate-400">Higher-cost bundled add-on tier</td>
+                  <td className="py-3.5 pl-4 text-slate-400">Lacks VaultAI&apos;s local MCP bridge, Selective Turn Picker &amp; KaTeX Print Studio</td>
+                </tr>
+              </tbody>
+            </table>
           </div>
         </div>
 

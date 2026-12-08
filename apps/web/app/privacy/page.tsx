@@ -28,14 +28,17 @@ export default function PrivacyPage() {
           <section className="p-5 rounded-2xl bg-[#090e1a] border border-slate-800">
             <h2 className="text-lg font-bold text-white mb-2">1. 100% Local-First Storage</h2>
             <p>
-              VaultAI stores all captured AI conversations, folders, tags, and full-text search indexes locally in your browser&apos;s IndexedDB storage. VaultAI never uploads, reads, sells, or transmits your conversation content to any remote server.
+              VaultAI stores all captured AI conversations (via the Floating Quick-Save button, Side Panel, or <code className="text-blue-300 bg-blue-950/60 px-1 py-0.5 rounded font-mono text-xs">Alt+S</code> keyboard shortcut), folders, tags, and full-text search indexes locally in your browser&apos;s IndexedDB storage. VaultAI never uploads, reads, sells, or transmits your conversation content to any remote VaultAI server.
             </p>
           </section>
 
           <section className="p-5 rounded-2xl bg-[#090e1a] border border-slate-800">
-            <h2 className="text-lg font-bold text-white mb-2">2. Minimal Browser Permissions</h2>
-            <p>
-              VaultAI requests only <code className="text-blue-300 bg-blue-950/60 px-1 py-0.5 rounded font-mono text-xs">storage</code>, <code className="text-blue-300 bg-blue-950/60 px-1 py-0.5 rounded font-mono text-xs">sidePanel</code>, <code className="text-blue-300 bg-blue-950/60 px-1 py-0.5 rounded font-mono text-xs">activeTab</code>, <code className="text-blue-300 bg-blue-950/60 px-1 py-0.5 rounded font-mono text-xs">alarms</code>, and explicit host permissions for supported AI platforms (ChatGPT, Claude, Google Gemini, DeepSeek, Perplexity, Grok, and NotebookLM). VaultAI never requests broad <code className="text-rose-300 bg-rose-950/60 px-1 py-0.5 rounded font-mono text-xs">&lt;all_urls&gt;</code> access.
+            <h2 className="text-lg font-bold text-white mb-2">2. Minimal &amp; Optional Browser Permissions</h2>
+            <p className="mb-3">
+              VaultAI requests only <code className="text-blue-300 bg-blue-950/60 px-1 py-0.5 rounded font-mono text-xs">storage</code>, <code className="text-blue-300 bg-blue-950/60 px-1 py-0.5 rounded font-mono text-xs">sidePanel</code>, <code className="text-blue-300 bg-blue-950/60 px-1 py-0.5 rounded font-mono text-xs">activeTab</code>, <code className="text-blue-300 bg-blue-950/60 px-1 py-0.5 rounded font-mono text-xs">alarms</code>, and explicit host permissions for the 7 supported AI platforms (<code className="text-slate-200 font-mono text-xs">chatgpt.com</code>, <code className="text-slate-200 font-mono text-xs">claude.ai</code>, <code className="text-slate-200 font-mono text-xs">gemini.google.com</code>, <code className="text-slate-200 font-mono text-xs">chat.deepseek.com</code>, <code className="text-slate-200 font-mono text-xs">perplexity.ai</code>, <code className="text-slate-200 font-mono text-xs">grok.com</code>, and <code className="text-slate-200 font-mono text-xs">notebooklm.google.com</code>). VaultAI never requests broad <code className="text-rose-300 bg-rose-950/60 px-1 py-0.5 rounded font-mono text-xs">&lt;all_urls&gt;</code> access.
+            </p>
+            <p className="text-slate-300">
+              <strong className="text-white">Optional, User-Triggered Permissions:</strong> Host access for <code className="text-blue-300 bg-blue-950/60 px-1 py-0.5 rounded font-mono text-xs">api.notion.com</code>, <code className="text-blue-300 bg-blue-950/60 px-1 py-0.5 rounded font-mono text-xs">api.openai.com</code>, and <code className="text-blue-300 bg-blue-950/60 px-1 py-0.5 rounded font-mono text-xs">generativelanguage.googleapis.com</code> is never requested at install time. It is only requested on-demand via <code className="text-blue-300 bg-blue-950/60 px-1 py-0.5 rounded font-mono text-xs">chrome.permissions.request()</code> if you explicitly configure Notion Direct Push or Bring-Your-Own-Key (BYOK) AI features.
             </p>
           </section>
 
@@ -43,13 +46,13 @@ export default function PrivacyPage() {
             <h2 className="text-lg font-bold text-white mb-2">3. Optional Network Requests</h2>
             <ul className="list-disc list-inside space-y-2 text-slate-300">
               <li>
-                <strong className="text-white">Passive Selector Configuration:</strong> Once every 24 hours, VaultAI fetches a passive JSON file containing CSS selectors so extraction stays resilient if an AI platform updates its layout. Zero user data is sent.
+                <strong className="text-white">24h Passive Selector Configuration:</strong> Once every 24 hours, VaultAI fetches a passive <code className="text-blue-300 bg-blue-950/60 px-1 py-0.5 rounded font-mono text-xs">selector-map.json</code> file containing CSS selectors so extraction stays resilient if an AI platform updates its layout. Zero user data is sent.
               </li>
               <li>
-                <strong className="text-white">Pro License Validation:</strong> If you upgrade to VaultAI Pro, your license key and a random anonymous browser instance ID are validated with Dodo Payments (our Merchant of Record) to unlock Pro features on up to 3 devices.
+                <strong className="text-white">Pro License Validation:</strong> If you upgrade to VaultAI Pro, your license key and a random anonymous browser instance ID are validated with Dodo Payments (our Merchant of Record) to unlock Pro features on up to 3 devices, with a 7-day offline grace window between checks.
               </li>
               <li>
-                <strong className="text-white">Optional User-Configured Integrations:</strong> Only if you explicitly click Push to Notion or AI Tag and enter your own Notion token or OpenAI/Gemini API key, VaultAI sends the selected thread directly from your browser to Notion or your chosen AI provider. VaultAI never proxies or stores these keys remotely.
+                <strong className="text-white">Optional User-Configured Integrations:</strong> Only if you explicitly opt into Notion Push or BYOK AI Tag / Semantic Search and grant the corresponding optional host permission with your own Notion token or OpenAI/Gemini API key, VaultAI sends the selected redacted thread directly from your browser to Notion or your chosen AI provider. VaultAI never proxies or stores these keys remotely.
               </li>
             </ul>
           </section>

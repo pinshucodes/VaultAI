@@ -60,6 +60,11 @@ import { DODO_CONFIG } from '@/core/licensing/dodo';
 import type { VaultEntitlements } from '@/core/licensing/entitlements';
 import { consumeDailyPdfQuota } from '@/core/licensing/usage-quota';
 import type { Conversation, Folder } from '@/core/schema/conversation';
+import {
+  NOTION_HOST_ORIGIN,
+  ensureOptionalHostPermission,
+  getByokHostOrigin,
+} from '@/core/security/permissions';
 import { sanitizeHttpUrl } from '@/core/security/sanitize';
 import { vaultSearch } from '@/core/search/indexer';
 import {
@@ -238,6 +243,10 @@ export function ConversationDetail({
     setIsAiBusy(true);
     setError(null);
     try {
+      await ensureOptionalHostPermission(
+        getByokHostOrigin(byokConfig.provider),
+        `${byokConfig.provider === 'gemini' ? 'Gemini' : 'OpenAI'} BYOK AI tagging`,
+      );
       const suggestion = await suggestTitleAndTags(conversation, byokConfig);
       const mergedTags = Array.from(
         new Set([...conversation.tags, ...suggestion.suggestedTags]),
@@ -469,6 +478,7 @@ export function ConversationDetail({
       return;
     }
     try {
+      await ensureOptionalHostPermission(NOTION_HOST_ORIGIN, 'Notion Direct Push');
       const res = await pushConversationToNotion(selectedConversation, cfg, undefined, {
         redactSecrets: exportOptions.redactSecrets,
       });

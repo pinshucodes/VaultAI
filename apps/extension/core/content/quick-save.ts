@@ -5,7 +5,7 @@ import {
   isThreadPotentiallyTruncated,
   scrollAndStabilizeContainer,
 } from '../adapters/dom-utils';
-import { getEffectiveSelectorMap } from '../adapters/remote-config';
+import { getEffectiveSelectorMap } from '../adapters/selector-cache';
 import type { PlatformAdapter } from '../adapters/types';
 import type {
   CaptureActiveTabResponse,

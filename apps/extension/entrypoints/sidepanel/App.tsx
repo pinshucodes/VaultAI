@@ -63,6 +63,10 @@ import type {
   LicenseState,
   PlatformId,
 } from '@/core/schema/conversation';
+import {
+  ensureOptionalHostPermission,
+  getByokHostOrigin,
+} from '@/core/security/permissions';
 import { vaultSearch } from '@/core/search/indexer';
 import {
   createFolder,
@@ -204,6 +208,10 @@ export function App() {
     setErrorMessage(null);
     setStatusMessage(null);
     try {
+      await ensureOptionalHostPermission(
+        getByokHostOrigin(byokConfig.provider),
+        `${byokConfig.provider === 'gemini' ? 'Gemini' : 'OpenAI'} BYOK semantic search`,
+      );
       const candidatePool = await vaultSearch.search(
         starredOnly ? 'has:bookmark' : '',
         {

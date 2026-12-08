@@ -33,7 +33,7 @@ export const DODO_CONFIG = {
 } as const;
 
 export function isDodoTestMode(): boolean {
-  return DODO_CONFIG.apiBase.includes('test.dodopayments.com');
+  return Boolean(import.meta.env.DEV) && DODO_CONFIG.apiBase.includes('test.dodopayments.com');
 }
 
 function formatDodoActivationError(status: number, rawBody: string): string {

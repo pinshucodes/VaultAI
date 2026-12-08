@@ -1,7 +1,33 @@
 import { defineConfig } from 'wxt';
 
+function katexWoff2OnlyPlugin() {
+  return {
+    name: 'vaultai-katex-woff2-only',
+    enforce: 'pre' as const,
+    transform(code: string, id: string) {
+      if (id.includes('katex') && id.endsWith('.css')) {
+        const stripped = code
+          .replace(/,?\s*url\([^)]+\.(?:woff|ttf)(?:\?[^)]*)?\)\s*format\([^)]*\)/gi, '')
+          .replace(/src:\s*,/gi, 'src:');
+        return { code: stripped, map: null };
+      }
+      return null;
+    },
+    generateBundle(_options: unknown, bundle: Record<string, unknown>) {
+      for (const fileName of Object.keys(bundle)) {
+        if (/KaTeX_.*\.(?:woff|ttf)$/i.test(fileName)) {
+          delete bundle[fileName];
+        }
+      }
+    },
+  };
+}
+
 export default defineConfig({
   modules: ['@wxt-dev/module-react'],
+  vite: () => ({
+    plugins: [katexWoff2OnlyPlugin()],
+  }),
   manifest: {
     name: 'VaultAI — Multi-LLM Chat Exporter & Organiser',
     short_name: 'VaultAI',
@@ -25,7 +51,11 @@ export default defineConfig({
       'https://grok.com/*',
       'https://notebooklm.google.com/*',
     ],
-    optional_host_permissions: [],
+    optional_host_permissions: [
+      'https://api.notion.com/*',
+      'https://api.openai.com/*',
+      'https://generativelanguage.googleapis.com/*',
+    ],
     action: {
       default_title: 'Open VaultAI Side Panel',
       default_icon: {

@@ -3,7 +3,7 @@ import {
   listPrompts,
   renderPromptTemplate,
   type PromptTemplate,
-} from '../prompts/library';
+} from '../prompts/template';
 
 const PALETTE_HOST_ID = 'vaultai-slash-palette-host';
 

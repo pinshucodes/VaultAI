@@ -47,6 +47,11 @@ import {
 } from '@/core/licensing/dodo';
 import type { VaultEntitlements } from '@/core/licensing/entitlements';
 import type { LicenseState } from '@/core/schema/conversation';
+import {
+  NOTION_HOST_ORIGIN,
+  ensureOptionalHostPermission,
+  getByokHostOrigin,
+} from '@/core/security/permissions';
 import { vaultSearch } from '@/core/search/indexer';
 import { db, listConversations } from '@/core/storage/db';
 import {
@@ -378,6 +383,7 @@ export function SettingsModal({
         setError('Enter both Notion Integration Token and Database ID (or clear both to remove).');
         return;
       }
+      await ensureOptionalHostPermission(NOTION_HOST_ORIGIN, 'Notion Direct Push');
       await saveNotionConfig({ token: notionToken, databaseId: notionDbId });
       setMessage('Saved Notion integration settings locally.');
     } catch (err) {
@@ -394,6 +400,10 @@ export function SettingsModal({
         setMessage('Cleared local BYOK API key.');
         return;
       }
+      await ensureOptionalHostPermission(
+        getByokHostOrigin(byokProvider),
+        `${byokProvider === 'gemini' ? 'Gemini' : 'OpenAI'} BYOK AI features`,
+      );
       await saveByokConfig({ provider: byokProvider, apiKey: byokKey });
       setMessage(`Saved ${byokProvider.toUpperCase()} BYOK key locally.`);
     } catch (err) {
@@ -446,7 +456,7 @@ export function SettingsModal({
           <p className="text-[10px] text-blue-300/90">
             Launch-Week Early Bird: $39 Lifetime is a limited-time launch offer before we retire Lifetime and raise Pro to $19/yr post-launch.
           </p>
-          {isDodoTestMode() && (
+          {import.meta.env.DEV && isDodoTestMode() && (
             <p className="rounded border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-[10px] text-amber-300">
               Test Mode build: Checkout links use Dodo sandbox (`test.dodopayments.com`).
             </p>

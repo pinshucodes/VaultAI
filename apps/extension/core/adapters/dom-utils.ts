@@ -1,6 +1,6 @@
 import { htmlElementToMarkdown } from '../normalizer/markdown';
 import type { CodeBlock, Message, PlatformId } from '../schema/conversation';
-import { sanitizeArchiveFilename } from '../security/sanitize';
+import { sanitizeArchiveFilename } from '../security/url-filename';
 
 const LANG_CLASS_PATTERN = /(?:language-|lang-)([a-z0-9_+#-]+)/i;
 

@@ -25,10 +25,14 @@ describe('MV3 Permission Minimization & Security Compliance (W5-03)', () => {
     expect(config).not.toContain('<all_urls>');
     expect(config).not.toContain('*://*/*');
     expect(config).not.toContain('https://*/*');
+    expect(config).not.toContain('http://*/*');
     expect(config).toContain('https://chatgpt.com/*');
     expect(config).toContain('https://claude.ai/*');
     expect(config).toContain('https://gemini.google.com/*');
     expect(config).toContain('https://chat.deepseek.com/*');
+    expect(config).toContain('https://api.notion.com/*');
+    expect(config).toContain('https://api.openai.com/*');
+    expect(config).toContain('https://generativelanguage.googleapis.com/*');
   });
 
   it('contains zero eval or remote script execution patterns in core/', () => {

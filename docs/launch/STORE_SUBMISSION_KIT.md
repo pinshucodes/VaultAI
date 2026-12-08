@@ -25,7 +25,8 @@ Stop losing your best debugging threads, prompts, and research across AI tabs. *
 - **`activeTab`:** Identifies the active AI tab URL when the user clicks "Capture Current Chat".
 - **`alarms`:** Triggers a 24-hour background refresh of passive CSS selector strings (`selector-map.json`, zero executable code) and Pro license grace validation.
 - **Explicit `host_permissions` (`chatgpt.com`, `claude.ai`, `gemini.google.com`, `chat.deepseek.com`, `www.perplexity.ai`, `perplexity.ai`, `grok.com`, `notebooklm.google.com`):** Strictly scoped to extract conversation DOM turns and render the optional Quick-Save / Slash Palette helpers solely on these 7 supported AI platforms. VaultAI never requests `<all_urls>`.
-- **Data Usage Disclosure:** VaultAI collects zero conversation content and requires no account or OAuth login. All chats stay in the user's local browser IndexedDB.
+- **Optional User-Triggered `optional_host_permissions` (`https://api.notion.com/*`, `https://api.openai.com/*`, `https://generativelanguage.googleapis.com/*`):** Not requested at install time. Requested on-demand via `chrome.permissions.request()` only if the user explicitly configures Notion Direct Push or BYOK Gemini/OpenAI AI features.
+- **Data Usage Disclosure:** VaultAI collects zero conversation content and requires no account or OAuth login. All chats stay in the user's local browser IndexedDB. Dodo Payments license validation uses CORS directly from the extension without requiring an extra host permission.
 
 ## 3. Promotional Screenshot Storyboard (1280×800)
 1. **Slide 1 (Hero):** Chrome Side Panel open beside Claude & ChatGPT showing unified vault + platform badges + "Zero Login · 100% Local".

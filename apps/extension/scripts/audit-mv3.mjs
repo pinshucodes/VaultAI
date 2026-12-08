@@ -174,9 +174,12 @@ if (fs.existsSync(builtManifestPath)) {
       errors.push(`Unapproved permission "${perm}" in built manifest.json`);
     }
   }
-  for (const host of manifest.host_permissions ?? []) {
+  for (const host of [
+    ...(manifest.host_permissions ?? []),
+    ...(manifest.optional_host_permissions ?? []),
+  ]) {
     if (FORBIDDEN_HOST_PATTERNS.includes(host)) {
-      errors.push(`Forbidden broad host_permission "${host}" in built manifest.json`);
+      errors.push(`Forbidden broad host permission "${host}" in built manifest.json`);
     }
   }
 }
