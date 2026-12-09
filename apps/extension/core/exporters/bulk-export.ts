@@ -142,8 +142,7 @@ export function buildObsidianVaultEntries(
     const markdown = exportToMarkdown(conv, {
       includeFrontmatter,
       includeWatermark,
-      redactSecrets: shouldRedact,
-      redactionOptions: options.redactionOptions,
+      redactSecrets: false,
     });
 
     noteFiles.push({ folderDir, filename, relPath, markdown });

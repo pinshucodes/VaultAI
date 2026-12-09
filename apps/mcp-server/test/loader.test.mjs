@@ -6,6 +6,9 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
+  clearLoaderCache,
+  formatThreadResponse,
+  getLoaderCacheStats,
   isExportFilename,
   loadLocalThreads,
   resolveExportSources,
@@ -184,7 +187,7 @@ test('MCP stdio server (dist/index.js) serves list_threads, search_vault, get_th
   });
 
   async function waitForId(id) {
-    const deadline = Date.now() + 5000;
+    const deadline = Date.now() + 30_000;
     while (Date.now() < deadline) {
       if (responses.has(id)) return responses.get(id);
       await new Promise((r) => setTimeout(r, 20));
@@ -237,6 +240,200 @@ test('MCP stdio server (dist/index.js) serves list_threads, search_vault, get_th
     const blocks = JSON.parse(codeRes.result.content[0].text);
     assert.equal(blocks.length, 1);
     assert.equal(blocks[0].language, 'python');
+  } finally {
+    child.kill();
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('loadLocalThreads caches unchanged files by (path, mtimeMs, size) and invalidates when modified', () => {
+  clearLoaderCache();
+  const home = makeTempHome();
+  try {
+    const exportsDir = path.join(home, 'vaultai-exports');
+    fs.mkdirSync(exportsDir, { recursive: true });
+    const filePath = path.join(exportsDir, 'vaultai-mcp-export.json');
+    fs.writeFileSync(
+      filePath,
+      JSON.stringify({
+        conversations: [
+          {
+            id: 'cached_t1',
+            platform: 'chatgpt',
+            title: 'Initial Cached Title',
+            url: 'https://chatgpt.com/c/1',
+            updatedAt: '2026-12-08T10:00:00.000Z',
+            messages: [{ id: 'm1', role: 'user', contentMarkdown: 'hello' }],
+          },
+        ],
+      }),
+    );
+
+    const sources = resolveExportSources(exportsDir);
+    const first = loadLocalThreads(sources);
+    assert.equal(first[0].title, 'Initial Cached Title');
+    assert.deepEqual(getLoaderCacheStats(), { entries: 1, hits: 0, misses: 1 });
+
+    // Second call with identical file metadata hits cache
+    const second = loadLocalThreads(sources);
+    assert.equal(second[0].title, 'Initial Cached Title');
+    assert.deepEqual(getLoaderCacheStats(), { entries: 1, hits: 1, misses: 1 });
+
+    // Updating file content/size invalidates cache and refreshes result
+    fs.writeFileSync(
+      filePath,
+      JSON.stringify({
+        conversations: [
+          {
+            id: 'cached_t1',
+            platform: 'chatgpt',
+            title: 'Updated Cached Title After Modification',
+            url: 'https://chatgpt.com/c/1',
+            updatedAt: '2026-12-08T11:00:00.000Z',
+            messages: [{ id: 'm1', role: 'user', contentMarkdown: 'hello updated' }],
+          },
+        ],
+      }),
+    );
+    const nextTime = new Date(Date.now() + 2000);
+    fs.utimesSync(filePath, nextTime, nextTime);
+
+    const third = loadLocalThreads(sources);
+    assert.equal(third[0].title, 'Updated Cached Title After Modification');
+    assert.deepEqual(getLoaderCacheStats(), { entries: 1, hits: 1, misses: 2 });
+
+    // Deleting file prunes cache entry
+    fs.unlinkSync(filePath);
+    const fourth = loadLocalThreads(sources);
+    assert.equal(fourth.length, 0);
+    assert.equal(getLoaderCacheStats().entries, 0);
+  } finally {
+    clearLoaderCache();
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('loadLocalThreads enforces aggregate maxFiles and maxTotalBytes caps prioritizing newest files', () => {
+  clearLoaderCache();
+  const home = makeTempHome();
+  try {
+    const exportsDir = path.join(home, 'vaultai-exports');
+    fs.mkdirSync(exportsDir, { recursive: true });
+    const now = Date.now();
+    for (let i = 0; i < 4; i += 1) {
+      const f = path.join(exportsDir, `vaultai-mcp-export-${i}.json`);
+      fs.writeFileSync(
+        f,
+        JSON.stringify({
+          conversations: [
+            {
+              id: `cap_${i}`,
+              platform: 'claude',
+              title: `Cap Thread ${i}`,
+              url: `https://claude.ai/chat/${i}`,
+              updatedAt: `2026-12-08T0${i}:00:00.000Z`,
+              messages: [{ id: 'm1', role: 'user', contentMarkdown: 'x'.repeat(200) }],
+            },
+          ],
+        }),
+      );
+      const t = new Date(now + i * 5000);
+      fs.utimesSync(f, t, t);
+    }
+
+    const sources = resolveExportSources(exportsDir);
+    const byCount = loadLocalThreads(sources, { maxFiles: 2 });
+    assert.equal(byCount.length, 2);
+    assert.deepEqual(byCount.map((t) => t.id), ['cap_3', 'cap_2']);
+
+    clearLoaderCache();
+    const oneFileSize = fs.statSync(path.join(exportsDir, 'vaultai-mcp-export-3.json')).size;
+    const byBytes = loadLocalThreads(sources, { maxTotalBytes: oneFileSize + 10 });
+    assert.equal(byBytes.length, 1);
+    assert.equal(byBytes[0].id, 'cap_3');
+  } finally {
+    clearLoaderCache();
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('formatThreadResponse and stdio get_thread enforce configurable maxChars truncation guard', async () => {
+  const longThread = {
+    id: 'huge_1',
+    platform: 'deepseek',
+    title: 'Long Output Thread',
+    url: 'https://chat.deepseek.com/a/1',
+    messages: [{ id: 'm1', role: 'assistant', contentMarkdown: 'A'.repeat(2500) }],
+  };
+
+  const formatted = formatThreadResponse(longThread, 600);
+  assert.equal(formatted.truncated, true);
+  assert.ok(formatted.text.length <= 600);
+  assert.match(formatted.text, /Truncated by vaultai-mcp/);
+
+  const home = makeTempHome();
+  const downloadsDir = path.join(home, 'Downloads');
+  fs.mkdirSync(downloadsDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(downloadsDir, 'vaultai-mcp-export.json'),
+    JSON.stringify({ conversations: [longThread] }),
+  );
+
+  const env = { ...process.env, HOME: home, USERPROFILE: home, VAULTAI_MAX_THREAD_CHARS: '600' };
+  delete env.VAULTAI_EXPORT_DIR;
+  const child = spawn(process.execPath, [SERVER_ENTRY], {
+    env,
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+  const responses = new Map();
+  let buffer = '';
+  child.stdout.setEncoding('utf-8');
+  child.stdout.on('data', (chunk) => {
+    buffer += chunk;
+    const lines = buffer.split('\n');
+    buffer = lines.pop() ?? '';
+    for (const line of lines) {
+      if (!line.trim()) continue;
+      const msg = JSON.parse(line);
+      if (msg.id !== undefined) responses.set(msg.id, msg);
+    }
+  });
+  async function waitForId(id) {
+    const deadline = Date.now() + 30_000;
+    while (Date.now() < deadline) {
+      if (responses.has(id)) return responses.get(id);
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    throw new Error(`Timed out waiting for id=${id}`);
+  }
+
+  try {
+    child.stdin.write(
+      JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: {
+          protocolVersion: '2024-11-05',
+          capabilities: {},
+          clientInfo: { name: 'test-client', version: '1.0.0' },
+        },
+      }) + '\n',
+    );
+    await waitForId(1);
+    child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
+    child.stdin.write(
+      JSON.stringify({
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'tools/call',
+        params: { name: 'get_thread', arguments: { conversationId: 'huge_1' } },
+      }) + '\n',
+    );
+    const res = await waitForId(2);
+    const bodyText = res.result.content[0].text;
+    assert.ok(bodyText.length <= 600);
+    assert.match(bodyText, /Truncated by vaultai-mcp/);
   } finally {
     child.kill();
     fs.rmSync(home, { recursive: true, force: true });

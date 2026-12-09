@@ -2,6 +2,7 @@ import {
   extractCanonicalExternalId,
   extractStructuralFallback,
   hasCanonicalThreadId,
+  isActivelyStreaming,
   isThreadPotentiallyTruncated,
   resolveEffectivePlatformUrl,
   scrollAndStabilizeContainer,
@@ -91,6 +92,7 @@ export function registerPlatformContentScript(adapter: PlatformAdapter): void {
           const potentiallyTruncated = shouldFullScroll
             ? false
             : isThreadPotentiallyTruncated(document);
+          const isPartial = isActivelyStreaming(document);
 
           if (!adapter.detectConversation(document, window.location.href, overrides)) {
             // Attempt structural fallback before reporting failure
@@ -109,7 +111,12 @@ export function registerPlatformContentScript(adapter: PlatformAdapter): void {
                 messages: fallbackMessages,
                 capturedAt: new Date().toISOString(),
               };
-              sendResponse({ ok: true, payload, potentiallyTruncated });
+              sendResponse({
+                ok: true,
+                payload,
+                potentiallyTruncated,
+                ...(isPartial ? { isPartial: true } : {}),
+              });
               return;
             }
 
@@ -131,7 +138,12 @@ export function registerPlatformContentScript(adapter: PlatformAdapter): void {
             if (fallbackMessages.length > 0) {
               payload.messages = fallbackMessages;
               payload.hasCode = fallbackMessages.some((m) => m.codeBlocks.length > 0);
-              sendResponse({ ok: true, payload, potentiallyTruncated });
+              sendResponse({
+                ok: true,
+                payload,
+                potentiallyTruncated,
+                ...(isPartial ? { isPartial: true } : {}),
+              });
               return;
             }
 
@@ -142,7 +154,12 @@ export function registerPlatformContentScript(adapter: PlatformAdapter): void {
             return;
           }
 
-          sendResponse({ ok: true, payload, potentiallyTruncated });
+          sendResponse({
+            ok: true,
+            payload,
+            potentiallyTruncated,
+            ...(isPartial ? { isPartial: true } : {}),
+          });
         } catch (err) {
           sendResponse({
             ok: false,

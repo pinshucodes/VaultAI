@@ -12,7 +12,7 @@ This file is the authoritative context for continuing **VaultAI** development in
 ```bash
 pnpm install                  # Install all workspace dependencies
 pnpm typecheck                # Strict TypeScript check on apps/extension
-pnpm test                     # Run all 12 Vitest suites (38 unit/security/regression cases)
+pnpm test                     # Run all 22 Vitest suites (226 unit/security/regression cases)
 pnpm audit:mv3                # Run static MV3 security & permission scanner
 pnpm release:check            # Full gate: typecheck + test + build:ext + audit:mv3 + Chrome & Edge zips
 pnpm dev:ext                  # Launch Chrome with live VaultAI Side Panel HMR
@@ -23,12 +23,12 @@ pnpm dev:web                  # Run Next.js site locally
 
 ## 3. Non-Negotiable Architecture & Security Invariants
 When modifying or extending VaultAI, preserve every invariant below:
-1. **Zero Broad Permissions:** Never add `<all_urls>`, `*://*/*`, `http://*/*`, or `https://*/*` to `apps/extension/wxt.config.ts`. Only the 8 explicit AI platform origins (`chatgpt.com`, `claude.ai`, `gemini.google.com`, `chat.deepseek.com`, `www.perplexity.ai`, `perplexity.ai`, `grok.com`, `notebooklm.google.com`) belong in `host_permissions` so the Shadow-DOM `Quick-Save` pill, `/shortcut` Slash Palette, and `Alt+S` capture shortcut inject cleanly without runtime permission prompts; any future optional platforms belong in `optional_host_permissions`.
+1. **Zero Broad Permissions:** Never add `<all_urls>`, `*://*/*`, `http://*/*`, or `https://*/*` to `apps/extension/wxt.config.ts`. Only the 8 explicit AI platform origins (`chatgpt.com`, `claude.ai`, `gemini.google.com`, `chat.deepseek.com`, `www.perplexity.ai`, `perplexity.ai`, `grok.com`, `notebooklm.google.com`) plus `https://live.dodopayments.com/*` (strictly for Pro license activation & 24h background validation) belong in `host_permissions`; optional user-configured integrations (`api.notion.com`, `api.openai.com`, `generativelanguage.googleapis.com`) and future optional platforms belong in `optional_host_permissions`.
 2. **Zero Unsafe DOM Sinks:** Never introduce `.innerHTML =`, `eval()`, `new Function()`, `document.write()`, or remote `<script src="http...">`. `apps/extension/scripts/audit-mv3.mjs` fails CI if any appear.
 3. **Strict Sender & Origin Validation:** Every `chrome.runtime.onMessage` listener must reject `sender.id !== chrome.runtime.id`, and `UPSERT_CONVERSATION_DIRECT` in `apps/extension/entrypoints/background.ts` must verify `detectSupportedPlatform(sender.tab?.url) === message.payload.platform`.
 4. **Remote Selectors Must Always Be Wired & Zod-Validated:** All platform content scripts must register through `registerPlatformContentScript()` (`core/content/register-adapter.ts`), and `core/content/quick-save.ts` must always load `getEffectiveSelectorMap()` before `adapter.capture()`.
 5. **All Exporters Must Honor `redactSecrets`:** Any new exporter must pass conversations through `redactConversation()` (`core/security/redactor.ts`) when `options.redactSecrets` is true, and sanitize external links via `sanitizeHttpUrl()` (`core/security/sanitize.ts`).
-6. **Zero Hardcoded Secrets:** Keep live Dodo Payments checkout URLs, Cloudflare KV namespace IDs, and API keys strictly in `.env.local` / `.env.production` / GitHub Secrets.
+6. **Zero Hardcoded Secrets:** Keep all private API keys, webhook signing secrets, Cloudflare API tokens, and personal credentials strictly in `.env.local` / GitHub Secrets (never commit secrets to source or `.env.production`). Only public client identifiers (public Dodo checkout URLs with encoded `redirect_url` and Worker KV namespace IDs in `wrangler.toml`) may carry non-secret defaults or overrides via env vars.
 
 ## 4. Immediate Next Tasks for Antigravity (Local Execution)
 1. **Run the full verification gate:** Execute `pnpm install && pnpm release:check` and fix any environment-specific TypeScript or Vite bundling warnings.

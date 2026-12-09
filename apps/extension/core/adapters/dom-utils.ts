@@ -1019,3 +1019,22 @@ export async function scrollAndStabilizeContainer(
     ...(accumulated ? { accumulatedMessages: accumulated } : {}),
   };
 }
+
+export const STREAMING_INDICATOR_SELECTOR = [
+  'button[data-testid="stop-button"]',
+  'button[aria-label*="Stop streaming" i]',
+  'button[aria-label*="Stop response" i]',
+  'button[aria-label*="Stop generating" i]',
+  '[data-is-streaming="true"]',
+  '.result-streaming',
+  'main [aria-busy="true"]',
+  '[role="main"] [aria-busy="true"]',
+].join(', ');
+
+export function isActivelyStreaming(doc: Document = document): boolean {
+  try {
+    return doc.querySelector(STREAMING_INDICATOR_SELECTOR) !== null;
+  } catch {
+    return false;
+  }
+}

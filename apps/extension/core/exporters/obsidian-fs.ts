@@ -39,6 +39,14 @@ const FS_HANDLE_STORE = 'handles';
 export const OBSIDIAN_DIR_HANDLE_KEY = 'obsidian_sync_dir';
 export const MCP_DIR_HANDLE_KEY = 'mcp_sync_dir';
 
+const verifiedHandleCache = new Map<string, FileSystemDirectoryHandleLike>();
+
+export function getCachedSyncDirectory(
+  key: string = OBSIDIAN_DIR_HANDLE_KEY,
+): FileSystemDirectoryHandleLike | null {
+  return verifiedHandleCache.get(key) ?? null;
+}
+
 function openFsHandleDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     if (typeof indexedDB === 'undefined') {
@@ -61,6 +69,7 @@ export async function savePersistedSyncDirectory(
   handle: FileSystemDirectoryHandleLike,
   key: string = OBSIDIAN_DIR_HANDLE_KEY,
 ): Promise<void> {
+  verifiedHandleCache.set(key, handle);
   try {
     const db = await openFsHandleDb();
     await new Promise<void>((resolve, reject) => {
@@ -83,6 +92,7 @@ export async function savePersistedSyncDirectory(
 export async function clearPersistedSyncDirectory(
   key: string = OBSIDIAN_DIR_HANDLE_KEY,
 ): Promise<void> {
+  verifiedHandleCache.delete(key);
   try {
     const db = await openFsHandleDb();
     await new Promise<void>((resolve) => {
@@ -140,30 +150,58 @@ export async function getPersistedSyncDirectory(
         resolve(null);
       };
     });
-    if (!handle) return null;
+    if (!handle) {
+      verifiedHandleCache.delete(key);
+      return null;
+    }
     const granted = await ensureDirectoryReadWritePermission(
       handle,
       options.promptIfNeeded ?? true,
     );
-    return granted ? handle : null;
+    if (granted) {
+      verifiedHandleCache.set(key, handle);
+      return handle;
+    }
+    verifiedHandleCache.delete(key);
+    return null;
   } catch {
     return null;
   }
 }
 
+/**
+ * Picks a new local directory directly inside the user click gesture (no preceding
+ * IndexedDB awaits) and persists the handle to memory + IndexedDB.
+ */
+export async function pickAndSaveSyncDirectory(
+  key: string = OBSIDIAN_DIR_HANDLE_KEY,
+): Promise<FileSystemDirectoryHandleLike> {
+  const picked = await pickLocalSyncDirectory();
+  await savePersistedSyncDirectory(picked, key);
+  return picked;
+}
+
+/**
+ * Reuses an already-verified handle cached in memory when `!forceRepick`;
+ * otherwise invokes `window.showDirectoryPicker()` immediately from the click
+ * handler without preceding IndexedDB awaits that would consume user activation.
+ */
 export async function getOrPickSyncDirectory(
   options: { forceRepick?: boolean; key?: string } = {},
 ): Promise<FileSystemDirectoryHandleLike> {
+  const storageKey = options.key ?? OBSIDIAN_DIR_HANDLE_KEY;
   if (!options.forceRepick) {
-    const persisted = await getPersistedSyncDirectory({
-      promptIfNeeded: true,
-      key: options.key,
-    });
-    if (persisted) return persisted;
+    const cached = verifiedHandleCache.get(storageKey);
+    if (cached) {
+      const granted = await ensureDirectoryReadWritePermission(cached, true);
+      if (granted) return cached;
+      verifiedHandleCache.delete(storageKey);
+      throw new Error(
+        'Folder write permission was revoked. Click "Change folder" to re-select your Obsidian vault.',
+      );
+    }
   }
-  const picked = await pickLocalSyncDirectory();
-  await savePersistedSyncDirectory(picked, options.key);
-  return picked;
+  return pickAndSaveSyncDirectory(storageKey);
 }
 
 export interface DirectFolderWriteOptions extends ExportOptions {
@@ -246,8 +284,7 @@ export async function writeConversationToDirectory(
     includeFrontmatter: options.includeFrontmatter ?? true,
     includeWatermark: options.includeWatermark ?? true,
     includeTimestamps: options.includeTimestamps,
-    redactSecrets: shouldRedact,
-    redactionOptions: options.redactionOptions,
+    redactSecrets: false,
   });
 
   const subDir = options.folderName

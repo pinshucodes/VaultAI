@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import type { Conversation } from '../schema/conversation';
 import { redactConversation, type RedactionOptions } from '../security/redactor';
 import { sanitizeHttpUrl } from '../security/sanitize';
@@ -6,6 +7,11 @@ export interface NotionConfig {
   token: string;
   databaseId: string;
 }
+
+const NotionConfigSchema = z.object({
+  token: z.string().trim().min(1),
+  databaseId: z.string().trim().min(1),
+});
 
 export interface PushToNotionOptions {
   redactSecrets?: boolean;
@@ -154,11 +160,8 @@ async function appendNotionBlocksInBatches(
 export async function getNotionConfig(): Promise<NotionConfig | null> {
   try {
     const res = await chrome.storage.local.get(NOTION_CONFIG_KEY);
-    const cfg = res[NOTION_CONFIG_KEY] as Partial<NotionConfig> | undefined;
-    if (cfg?.token && cfg?.databaseId) {
-      return { token: cfg.token, databaseId: cfg.databaseId };
-    }
-    return null;
+    const parsed = NotionConfigSchema.safeParse(res[NOTION_CONFIG_KEY]);
+    return parsed.success ? parsed.data : null;
   } catch {
     return null;
   }

@@ -1,5 +1,12 @@
 import type { NextConfig } from 'next';
 
+const isDev = process.env.NODE_ENV === 'development';
+const scriptSrc = isDev ? "'self' 'unsafe-inline' 'unsafe-eval'" : "'self' 'unsafe-inline'";
+const WORKER_ORIGIN = (
+  process.env.WORKER_ORIGIN?.trim() ||
+  'https://vaultai-worker-prod.contact-priyanshushekhar.workers.dev'
+).replace(/\/+$/, '');
+
 const securityHeaders = [
   {
     key: 'X-DNS-Prefetch-Control',
@@ -31,7 +38,7 @@ const securityHeaders = [
   },
   {
     key: 'Content-Security-Policy',
-    value: "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https:; frame-ancestors 'none'; base-uri 'self'; form-action 'self';",
+    value: `default-src 'self'; script-src ${scriptSrc}; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https:; frame-ancestors 'none'; base-uri 'self'; form-action 'self';`,
   },
 ];
 
@@ -44,6 +51,14 @@ const nextConfig: NextConfig = {
       {
         source: '/:path*',
         headers: securityHeaders,
+      },
+    ];
+  },
+  async rewrites() {
+    return [
+      {
+        source: '/v1/:path*',
+        destination: `${WORKER_ORIGIN}/v1/:path*`,
       },
     ];
   },

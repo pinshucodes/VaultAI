@@ -18,11 +18,43 @@ export const DEFAULT_SETTINGS: VaultSettings = {
 
 export const SETTINGS_KEY = 'vaultai_settings_v1';
 
+export function normalizeVaultSettings(raw: unknown): VaultSettings {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { ...DEFAULT_SETTINGS };
+  }
+  const obj = raw as Record<string, unknown>;
+  return {
+    autoIndexEnabled:
+      typeof obj.autoIndexEnabled === 'boolean'
+        ? obj.autoIndexEnabled
+        : DEFAULT_SETTINGS.autoIndexEnabled,
+    showQuickSaveButton:
+      typeof obj.showQuickSaveButton === 'boolean'
+        ? obj.showQuickSaveButton
+        : DEFAULT_SETTINGS.showQuickSaveButton,
+    defaultIncludeFrontmatter:
+      typeof obj.defaultIncludeFrontmatter === 'boolean'
+        ? obj.defaultIncludeFrontmatter
+        : DEFAULT_SETTINGS.defaultIncludeFrontmatter,
+    slashCommandsEnabled:
+      typeof obj.slashCommandsEnabled === 'boolean'
+        ? obj.slashCommandsEnabled
+        : DEFAULT_SETTINGS.slashCommandsEnabled,
+    obsidianVaultName:
+      typeof obj.obsidianVaultName === 'string'
+        ? obj.obsidianVaultName
+        : DEFAULT_SETTINGS.obsidianVaultName,
+    obsidianFolderPrefix:
+      typeof obj.obsidianFolderPrefix === 'string'
+        ? obj.obsidianFolderPrefix
+        : DEFAULT_SETTINGS.obsidianFolderPrefix,
+  };
+}
+
 export async function getSettings(): Promise<VaultSettings> {
   try {
     const result = await chrome.storage.local.get(SETTINGS_KEY);
-    const saved = result[SETTINGS_KEY] as Partial<VaultSettings> | undefined;
-    return { ...DEFAULT_SETTINGS, ...(saved ?? {}) };
+    return normalizeVaultSettings(result[SETTINGS_KEY]);
   } catch {
     return { ...DEFAULT_SETTINGS };
   }

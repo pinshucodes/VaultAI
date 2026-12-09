@@ -226,39 +226,39 @@ export default function FeaturesBento() {
             </div>
           </div>
 
-          {/* Card 3: 4 Clean Exporter Formats */}
+          {/* Card 3: Free + Pro Exporter Formats */}
           <div className="group relative p-8 rounded-2xl bg-gradient-to-b from-[#0b1324] to-[#070c18] border border-slate-800 hover:border-blue-500/40 transition-all duration-300 shadow-xl overflow-hidden">
             <div className="p-3 rounded-xl bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 w-fit mb-6">
               <FileText className="w-6 h-6" />
             </div>
-            <h3 className="text-xl font-bold text-white mb-2">4 Pro Export Engines</h3>
+            <h3 className="text-xl font-bold text-white mb-2">Free &amp; Pro Export Engines</h3>
             <p className="text-slate-300 text-sm leading-relaxed mb-6">
               Stop fighting with malformed copy-pastes and clipped browser prints:
             </p>
 
             <ul className="space-y-3 text-xs text-slate-300">
               <li className="flex items-start gap-2">
-                <CheckCircle className="w-4 h-4 text-blue-400 shrink-0 mt-0.5" />
+                <CheckCircle className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
                 <span>
-                  <strong className="text-white">Obsidian Markdown:</strong> YAML metadata, backlinks, tags, and intact nested code fences.
+                  <strong className="text-white">Obsidian Markdown &amp; JSON (Free):</strong> YAML metadata, backlinks, tags, and intact nested code fences.
                 </span>
               </li>
               <li className="flex items-start gap-2">
                 <CheckCircle className="w-4 h-4 text-blue-400 shrink-0 mt-0.5" />
                 <span>
-                  <strong className="text-white">Styled KaTeX PDF:</strong> Clean vector math equations, academic &amp; dev themes, zero clipping.
+                  <strong className="text-white">Styled KaTeX PDF (2/day Free, Unlimited Pro):</strong> Clean vector math equations, academic &amp; dev themes, zero clipping.
                 </span>
               </li>
               <li className="flex items-start gap-2">
                 <CheckCircle className="w-4 h-4 text-blue-400 shrink-0 mt-0.5" />
                 <span>
-                  <strong className="text-white">Code ZIP Extractor:</strong> Unpacks multi-file code blocks with inferred, sanitized filenames and a manifest JSON.
+                  <strong className="text-white">Code ZIP Extractor (Pro):</strong> Unpacks multi-file code blocks with inferred, sanitized filenames and a manifest JSON.
                 </span>
               </li>
               <li className="flex items-start gap-2">
                 <CheckCircle className="w-4 h-4 text-blue-400 shrink-0 mt-0.5" />
                 <span>
-                  <strong className="text-white">Word (.docx) &amp; CONTEXT.md:</strong> Client-side OOXML Word documents and handoff prompts for Cursor &amp; Claude Code.
+                  <strong className="text-white">Word (.docx), Bulk ZIP &amp; CONTEXT.md (Pro):</strong> Client-side OOXML Word documents and handoff prompts for Cursor &amp; Claude Code.
                 </span>
               </li>
             </ul>

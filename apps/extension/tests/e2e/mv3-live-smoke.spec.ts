@@ -575,3 +575,131 @@ test('MV3 live Dec 2026 ChatGPT (<pre>-less code blocks) & Claude ([data-transcr
     fs.rmSync(userDataDir, { recursive: true, force: true });
   }
 });
+
+test('MV3 Side Panel virtualization scrolls cleanly through 1,200 conversations (0%, 50%, 100%) and back from detail', async () => {
+  test.setTimeout(90_000);
+  expect(
+    fs.existsSync(path.join(EXT_BUILD_PATH, 'manifest.json')),
+    `Built extension not found at ${EXT_BUILD_PATH}. Run pnpm build:ext first.`,
+  ).toBe(true);
+
+  const userDataDir = fs.mkdtempSync(path.join(EXT_BUILD_PATH, '..', 'pw-profile-virt-'));
+  const context = await chromium.launchPersistentContext(userDataDir, {
+    channel: 'chromium',
+    headless: true,
+    args: [
+      `--disable-extensions-except=${EXT_BUILD_PATH}`,
+      `--load-extension=${EXT_BUILD_PATH}`,
+    ],
+  });
+
+  const errors: string[] = [];
+  try {
+    let [sw] = context.serviceWorkers();
+    if (!sw) {
+      sw = await context.waitForEvent('serviceworker', { timeout: 15_000 });
+    }
+    const extensionId = new URL(sw.url()).host;
+
+    const sidepanel = await context.newPage();
+    sidepanel.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
+    sidepanel.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`console.error: ${msg.text()}`);
+    });
+    await sidepanel.setViewportSize({ width: 400, height: 700 });
+    await sidepanel.goto(`chrome-extension://${extensionId}/sidepanel.html`);
+    await expect(sidepanel.getByText('VaultAI')).toBeVisible();
+
+    await sidepanel.evaluate(async () => {
+      const req = indexedDB.open('vaultai_local_db');
+      const idb = await new Promise<IDBDatabase>((resolve, reject) => {
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+      const tx = idb.transaction('conversations', 'readwrite');
+      const store = tx.objectStore('conversations');
+      for (let i = 0; i < 1200; i += 1) {
+        const iso = new Date(Date.UTC(2026, 11, 8, 0, 0, i)).toISOString();
+        store.put({
+          id: `virt-${i}`,
+          platform: 'chatgpt',
+          externalId: `virt-ext-${i}`,
+          url: `https://chatgpt.com/c/virt-${i}`,
+          title: `Virt Chat ${String(i).padStart(4, '0')}`,
+          model: null,
+          folderId: null,
+          tags: ['alpha', 'beta'],
+          pinned: false,
+          createdAt: iso,
+          updatedAt: iso,
+          hasCode: false,
+          messages: [
+            {
+              id: `virt-m-${i}`,
+              role: 'user',
+              contentMarkdown: `Message ${i}`,
+              codeBlocks: [],
+              timestamp: iso,
+            },
+          ],
+        });
+      }
+      await new Promise<void>((resolve, reject) => {
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+      idb.close();
+    });
+
+    await sidepanel.reload();
+    await expect(sidepanel.getByText('1200 shown')).toBeVisible({ timeout: 10_000 });
+    await expect(sidepanel.getByText('Virt Chat 1199')).toBeVisible();
+
+    // Verify <main> is the scroll container and window does not scroll
+    const checkViewportItems = async (fraction: number) => {
+      await sidepanel.evaluate((frac) => {
+        const main = document.querySelector('main')!;
+        main.scrollTop = Math.floor((main.scrollHeight - main.clientHeight) * frac);
+        main.dispatchEvent(new Event('scroll'));
+      }, fraction);
+      await sidepanel.waitForTimeout(100);
+      return sidepanel.evaluate(() => {
+        const main = document.querySelector('main')!;
+        const mainRect = main.getBoundingClientRect();
+        const lis = Array.from(document.querySelectorAll('ul li'));
+        const visible = lis.filter((el) => {
+          const r = el.getBoundingClientRect();
+          return r.bottom > mainRect.top && r.top < mainRect.bottom;
+        });
+        return {
+          mainScrollable: main.scrollHeight > main.clientHeight,
+          mainScrollTop: main.scrollTop,
+          mountedCount: lis.length,
+          visibleCount: visible.length,
+          titles: visible.map((el) => el.textContent?.slice(0, 14) ?? ''),
+        };
+      });
+    };
+
+    const mid = await checkViewportItems(0.5);
+    expect(mid.mainScrollable).toBe(true);
+    expect(mid.mainScrollTop).toBeGreaterThan(10_000);
+    expect(mid.mountedCount).toBeLessThan(80);
+    expect(mid.visibleCount).toBeGreaterThan(3);
+
+    const bottom = await checkViewportItems(1.0);
+    expect(bottom.visibleCount).toBeGreaterThan(3);
+    await expect(sidepanel.getByText('Virt Chat 0000')).toBeVisible();
+
+    // Open item near bottom and click Back -> scroll resets cleanly so top items are visible
+    await sidepanel.getByText('Virt Chat 0000').click();
+    await expect(sidepanel.getByRole('button', { name: '← Back to vault' })).toBeVisible();
+    await sidepanel.getByRole('button', { name: '← Back to vault' }).click();
+    await expect(sidepanel.getByText('Virt Chat 1199')).toBeVisible();
+
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+    fs.rmSync(userDataDir, { recursive: true, force: true });
+  }
+});

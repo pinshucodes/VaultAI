@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import Navbar from '../components/Navbar';
 import Hero from '../components/Hero';
 import ExportMarquee from '../components/ExportMarquee';
@@ -13,15 +14,23 @@ import Footer from '../components/Footer';
 import { GetExtensionButton } from '../components/InstallExtensionModal';
 import { ArrowRight, Shield, Sparkles, Terminal } from 'lucide-react';
 
+const WELCOME_REDIRECT = encodeURIComponent('https://vaultai.itsstoic.online/welcome');
+
+export const metadata: Metadata = {
+  alternates: {
+    canonical: '/',
+  },
+};
+
 const MONTHLY_URL =
   process.env.NEXT_PUBLIC_DODO_CHECKOUT_MONTHLY ||
-  'https://checkout.dodopayments.com/buy/pdt_0NtZEPO2caKoPTI0BchLW?quantity=1&redirect_url=https://vaultai.itsstoic.online%2Fwelcome';
+  `https://checkout.dodopayments.com/buy/pdt_0NtZEPO2caKoPTI0BchLW?quantity=1&redirect_url=${WELCOME_REDIRECT}`;
 const ANNUAL_URL =
   process.env.NEXT_PUBLIC_DODO_CHECKOUT_ANNUAL ||
-  'https://checkout.dodopayments.com/buy/pdt_0NtZEPCsaoJMozXd3O3to?quantity=1&redirect_url=https://vaultai.itsstoic.online%2Fwelcome';
+  `https://checkout.dodopayments.com/buy/pdt_0NtZEPCsaoJMozXd3O3to?quantity=1&redirect_url=${WELCOME_REDIRECT}`;
 const LIFETIME_URL =
   process.env.NEXT_PUBLIC_DODO_CHECKOUT_LIFETIME ||
-  'https://checkout.dodopayments.com/buy/pdt_0NtZEPZ6YLvLYryC0LZv8?quantity=1&redirect_url=https://vaultai.itsstoic.online%2Fwelcome';
+  `https://checkout.dodopayments.com/buy/pdt_0NtZEPZ6YLvLYryC0LZv8?quantity=1&redirect_url=${WELCOME_REDIRECT}`;
 
 export default function HomePage() {
   return (

@@ -5,6 +5,8 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     globals: true,
+    minWorkers: 1,
+    maxWorkers: 3,
     include: ['tests/unit/**/*.test.ts', 'tests/e2e/**/*.test.ts'],
   },
   resolve: {

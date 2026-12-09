@@ -143,6 +143,7 @@ export default bgEntrypoint(() => {
       conversation,
       isNew,
       potentiallyTruncated: extracted.potentiallyTruncated,
+      ...(extracted.isPartial ? { isPartial: true } : {}),
     };
   };
 
@@ -181,13 +182,16 @@ export default bgEntrypoint(() => {
           flashActionBadge('✓', '#059669', 3000);
           void notifyActiveTabToast(
             true,
-            `Saved "${result.conversation.title}" (${result.conversation.messages.length} turns) ✓`,
+            result.isPartial
+              ? `Saved partial draft "${result.conversation.title}" (still streaming) — re-save when complete`
+              : `Saved "${result.conversation.title}" (${result.conversation.messages.length} turns) ✓`,
           );
           chrome.runtime
             .sendMessage({
               type: 'VAULT_CONVERSATION_SAVED',
               conversation: result.conversation,
               isNew: result.isNew,
+              ...(result.isPartial ? { isPartial: true } : {}),
             })
             .catch(() => {});
         } else {
@@ -306,14 +310,21 @@ export default bgEntrypoint(() => {
 
             const { conversation, isNew } = await upsertConversation(message.payload);
             await vaultSearch.upsertDocument(conversation, { immediate: true });
+            const isPartial = Boolean(message.isPartial);
             chrome.runtime
               .sendMessage({
                 type: 'VAULT_CONVERSATION_SAVED',
                 conversation,
                 isNew,
+                ...(isPartial ? { isPartial: true } : {}),
               })
               .catch(() => {});
-            sendResponse({ ok: true, conversation, isNew });
+            sendResponse({
+              ok: true,
+              conversation,
+              isNew,
+              ...(isPartial ? { isPartial: true } : {}),
+            });
           } catch (err) {
             sendResponse({
               ok: false,

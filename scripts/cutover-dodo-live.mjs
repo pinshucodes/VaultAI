@@ -37,6 +37,9 @@ function validateLiveCheckoutUrl(url, label) {
   if (!parsed.searchParams.has('quantity')) {
     parsed.searchParams.set('quantity', '1');
   }
+  if (!parsed.searchParams.has('redirect_url')) {
+    parsed.searchParams.set('redirect_url', 'https://vaultai.itsstoic.online/welcome');
+  }
   return parsed.toString();
 }
 
@@ -49,7 +52,7 @@ fs.writeFileSync(
   extEnvPath,
   [
     '# Live Mode production build variables for VaultAI extension',
-    'VITE_SELECTOR_CONFIG_URL=https://vaultai-worker-prod.contact-priyanshushekhar.workers.dev/v1/selectors',
+    'VITE_SELECTOR_CONFIG_URL=https://vaultai.itsstoic.online/v1/selectors',
     'VITE_DODO_API_BASE=https://live.dodopayments.com',
     `VITE_DODO_CHECKOUT_MONTHLY=${monthly}`,
     `VITE_DODO_CHECKOUT_ANNUAL=${annual}`,
@@ -64,15 +67,15 @@ let dodoTs = fs.readFileSync(dodoTsPath, 'utf-8');
 dodoTs = dodoTs
   .replace(/https:\/\/test\.dodopayments\.com/g, 'https://live.dodopayments.com')
   .replace(
-    /(const CHECKOUT_LIFETIME_URL =[\s\S]*?)'https:\/\/(?:test\.)?checkout\.dodopayments\.com\/buy\/pdt_[^']+'/,
+    /(const CHECKOUT_LIFETIME_URL =[\s\S]*?)(?:'|`)(https:\/\/(?:test\.)?checkout\.dodopayments\.com\/buy\/pdt_[^'`]+)(?:'|`)/,
     `$1'${lifetime}'`,
   )
   .replace(
-    /(checkoutMonthly:[\s\S]*?)'https:\/\/(?:test\.)?checkout\.dodopayments\.com\/buy\/pdt_[^']+'/,
+    /(checkoutMonthly:[\s\S]*?)(?:'|`)(https:\/\/(?:test\.)?checkout\.dodopayments\.com\/buy\/pdt_[^'`]+)(?:'|`)/,
     `$1'${monthly}'`,
   )
   .replace(
-    /(checkoutAnnual:[\s\S]*?)'https:\/\/(?:test\.)?checkout\.dodopayments\.com\/buy\/pdt_[^']+'/,
+    /(checkoutAnnual:[\s\S]*?)(?:'|`)(https:\/\/(?:test\.)?checkout\.dodopayments\.com\/buy\/pdt_[^'`]+)(?:'|`)/,
     `$1'${annual}'`,
   );
 fs.writeFileSync(dodoTsPath, dodoTs, 'utf-8');
@@ -81,15 +84,15 @@ const webPagePath = path.join(root, 'apps', 'web', 'app', 'page.tsx');
 let webPage = fs.readFileSync(webPagePath, 'utf-8');
 webPage = webPage
   .replace(
-    /(const MONTHLY_URL =[\s\S]*?)'https:\/\/(?:test\.)?checkout\.dodopayments\.com\/buy\/pdt_[^']+'/,
+    /(const MONTHLY_URL =[\s\S]*?)(?:'|`)(https:\/\/(?:test\.)?checkout\.dodopayments\.com\/buy\/pdt_[^'`]+)(?:'|`)/,
     `$1'${monthly}'`,
   )
   .replace(
-    /(const ANNUAL_URL =[\s\S]*?)'https:\/\/(?:test\.)?checkout\.dodopayments\.com\/buy\/pdt_[^']+'/,
+    /(const ANNUAL_URL =[\s\S]*?)(?:'|`)(https:\/\/(?:test\.)?checkout\.dodopayments\.com\/buy\/pdt_[^'`]+)(?:'|`)/,
     `$1'${annual}'`,
   )
   .replace(
-    /(const LIFETIME_URL =[\s\S]*?)'https:\/\/(?:test\.)?checkout\.dodopayments\.com\/buy\/pdt_[^']+'/,
+    /(const LIFETIME_URL =[\s\S]*?)(?:'|`)(https:\/\/(?:test\.)?checkout\.dodopayments\.com\/buy\/pdt_[^'`]+)(?:'|`)/,
     `$1'${lifetime}'`,
   );
 fs.writeFileSync(webPagePath, webPage, 'utf-8');
@@ -130,7 +133,7 @@ console.log('Next required commands:');
 console.log('  1. pnpm release:check');
 console.log('  2. Update Vercel env vars (NEXT_PUBLIC_DODO_CHECKOUT_MONTHLY/ANNUAL/LIFETIME) & redeploy');
 console.log('  3. Set GitHub Actions Secrets via gh secret set:');
-console.log('     gh secret set VITE_SELECTOR_CONFIG_URL -b "https://vaultai-worker-prod.contact-priyanshushekhar.workers.dev/v1/selectors"');
+console.log('     gh secret set VITE_SELECTOR_CONFIG_URL -b "https://vaultai.itsstoic.online/v1/selectors"');
 console.log('     gh secret set VITE_DODO_API_BASE -b "https://live.dodopayments.com"');
 console.log(`     gh secret set VITE_DODO_CHECKOUT_MONTHLY -b "${monthly}"`);
 console.log(`     gh secret set VITE_DODO_CHECKOUT_ANNUAL -b "${annual}"`);

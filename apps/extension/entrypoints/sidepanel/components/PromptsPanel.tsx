@@ -12,7 +12,6 @@ import {
 
 interface PromptsPanelProps {
   entitlements?: VaultEntitlements;
-  onOpenUpgrade?: () => void;
   onClose: () => void;
 }
 
@@ -24,7 +23,9 @@ export function PromptsPanel({
   const [title, setTitle] = useState('');
   const [shortcut, setShortcut] = useState('');
   const [body, setBody] = useState('');
-  const [varValues, setVarValues] = useState<Record<string, string>>({});
+  const [varValuesByPrompt, setVarValuesByPrompt] = useState<
+    Record<string, Record<string, string>>
+  >({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -57,7 +58,10 @@ export function PromptsPanel({
   };
 
   const handleCopyPrompt = async (prompt: PromptTemplate) => {
-    const rendered = renderPromptTemplate(prompt.body, varValues);
+    const rendered = renderPromptTemplate(
+      prompt.body,
+      varValuesByPrompt[prompt.id] ?? {},
+    );
     try {
       await navigator.clipboard.writeText(rendered);
       setCopiedId(prompt.id);
@@ -174,10 +178,17 @@ export function PromptsPanel({
                     <input
                       key={v}
                       type="text"
-                      value={varValues[v] ?? ''}
-                      onChange={(e) =>
-                        setVarValues((prev) => ({ ...prev, [v]: e.target.value }))
-                      }
+                      value={varValuesByPrompt[p.id]?.[v] ?? ''}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setVarValuesByPrompt((prev) => ({
+                          ...prev,
+                          [p.id]: {
+                            ...(prev[p.id] ?? {}),
+                            [v]: val,
+                          },
+                        }));
+                      }}
                       placeholder={`{{${v}}}`}
                       className="rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5 text-[10px] text-slate-200"
                     />

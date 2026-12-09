@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import {
   BYOK_STORAGE_KEY,
+  MAX_SEMANTIC_CANDIDATES,
   getByokConfig,
   semanticSearchConversations,
   type ByokConfig,
@@ -64,12 +65,13 @@ import type {
   PlatformId,
 } from '@/core/schema/conversation';
 import {
-  ensureOptionalHostPermission,
   getByokHostOrigin,
+  requestOptionalHostPermission,
 } from '@/core/security/permissions';
 import { vaultSearch } from '@/core/search/indexer';
 import {
   createFolder,
+  db,
   deleteConversation,
   deleteFolder,
   listAllTags,
@@ -113,6 +115,10 @@ const PLATFORM_BADGES: Record<string, string> = {
   notebooklm: 'bg-purple-500/15 text-purple-300 border-purple-500/30',
 };
 
+const LIST_VIRTUAL_THRESHOLD = 40;
+const DEFAULT_LIST_ITEM_STRIDE_PX = 71;
+const LIST_OVERSCAN = 8;
+
 export function App() {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [allConversations, setAllConversations] = useState<Conversation[]>([]);
@@ -135,6 +141,7 @@ export function App() {
 
   const [isCapturing, setIsCapturing] = useState(false);
   const [potentiallyTruncated, setPotentiallyTruncated] = useState(false);
+  const [capturedPartial, setCapturedPartial] = useState(false);
   const [dailyPdfRemaining, setDailyPdfRemaining] = useState(DAILY_FREE_PDF_LIMIT);
   const [showBulkExport, setShowBulkExport] = useState(false);
   const [bulkScope, setBulkScope] = useState<'all' | 'filtered'>('all');
@@ -146,6 +153,18 @@ export function App() {
   const [isSemanticBusy, setIsSemanticBusy] = useState(false);
   const [semanticActive, setSemanticActive] = useState(false);
   const [semanticScores, setSemanticScores] = useState<Record<string, number>>({});
+  const [semanticTruncated, setSemanticTruncated] = useState<{
+    scanned: number;
+    total: number;
+  } | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletedUndo, setDeletedUndo] = useState<Conversation | null>(null);
+  const undoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mainScrollRef = useRef<HTMLElement | null>(null);
+  const listRef = useRef<HTMLUListElement | null>(null);
+  const [listScrollTop, setListScrollTop] = useState(0);
+  const [listViewportHeight, setListViewportHeight] = useState(640);
+  const [listItemStridePx, setListItemStridePx] = useState(DEFAULT_LIST_ITEM_STRIDE_PX);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -176,6 +195,7 @@ export function App() {
     setIsSemanticBusy(false);
     setSemanticActive(false);
     setSemanticScores({});
+    setSemanticTruncated(null);
     const effectiveQuery = starredOnly
       ? `${query} has:bookmark`.trim()
       : query;
@@ -205,10 +225,11 @@ export function App() {
     }
     const seq = ++searchSeqRef.current;
     setIsSemanticBusy(true);
+    setSemanticTruncated(null);
     setErrorMessage(null);
     setStatusMessage(null);
     try {
-      await ensureOptionalHostPermission(
+      await requestOptionalHostPermission(
         getByokHostOrigin(byokConfig.provider),
         `${byokConfig.provider === 'gemini' ? 'Gemini' : 'OpenAI'} BYOK semantic search`,
       );
@@ -226,7 +247,12 @@ export function App() {
           hasCodeOnly: hasCodeOnly || undefined,
         },
       );
-      const ranked = await semanticSearchConversations(trimmed, candidatePool, byokConfig);
+      let truncatedInfo: { scanned: number; total: number } | null = null;
+      const ranked = await semanticSearchConversations(trimmed, candidatePool, byokConfig, {
+        onTruncated: (info) => {
+          truncatedInfo = info;
+        },
+      });
       if (seq !== searchSeqRef.current) return;
       const nextScores: Record<string, number> = {};
       for (const hit of ranked) {
@@ -234,6 +260,12 @@ export function App() {
       }
       setSemanticScores(nextScores);
       setSemanticActive(true);
+      setSemanticTruncated(
+        truncatedInfo ??
+          (candidatePool.length > MAX_SEMANTIC_CANDIDATES
+            ? { scanned: MAX_SEMANTIC_CANDIDATES, total: candidatePool.length }
+            : null),
+      );
       setConversations(ranked.map((r) => r.conversation));
       setStatusMessage(
         `AI Semantic search (${byokConfig.provider.toUpperCase()}) matched ${ranked.length} thread${ranked.length === 1 ? '' : 's'}.`,
@@ -344,6 +376,7 @@ export function App() {
         const payload = msg as unknown as {
           conversation?: Conversation;
           isNew?: boolean;
+          isPartial?: boolean;
         };
         const conv = payload.conversation;
         if (
@@ -358,6 +391,7 @@ export function App() {
         if (selectedIdRef.current === conv.id) {
           setSelected(conv);
         }
+        setCapturedPartial(Boolean(payload.isPartial));
         setStatusMessage(
           payload.isNew
             ? `Captured "${conv.title}" (${conv.messages.length} turns).`
@@ -406,6 +440,10 @@ export function App() {
     }
 
     return () => {
+      if (undoTimerRef.current) {
+        clearTimeout(undoTimerRef.current);
+        undoTimerRef.current = null;
+      }
       if (chrome.tabs?.onActivated) {
         chrome.tabs.onActivated.removeListener(handleTabActivated);
       }
@@ -431,6 +469,7 @@ export function App() {
     setErrorMessage(null);
     setStatusMessage(null);
     setPotentiallyTruncated(false);
+    setCapturedPartial(false);
 
     try {
       const res = (await chrome.runtime.sendMessage({
@@ -446,6 +485,7 @@ export function App() {
       setActiveView('list');
       setSelected(res.conversation);
       setPotentiallyTruncated(Boolean(res.potentiallyTruncated));
+      setCapturedPartial(Boolean(res.isPartial));
       setStatusMessage(
         res.isNew
           ? `Captured "${res.conversation.title}" (${res.conversation.messages.length} turns).`
@@ -654,9 +694,24 @@ export function App() {
 
   const handleDelete = async (id: string) => {
     try {
+      const target =
+        allConversations.find((c) => c.id === id) ??
+        conversations.find((c) => c.id === id) ??
+        (selected?.id === id ? selected : null);
       await deleteConversation(id);
-      await vaultSearch.removeDocument(id, { immediate: true });
+      setConfirmDeleteId(null);
       if (selected?.id === id) setSelected(null);
+      setConversations((prev) => prev.filter((c) => c.id !== id));
+      setAllConversations((prev) => prev.filter((c) => c.id !== id));
+      if (target) {
+        if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
+        setDeletedUndo(target);
+        undoTimerRef.current = setTimeout(() => {
+          setDeletedUndo(null);
+          undoTimerRef.current = null;
+        }, 8000);
+      }
+      await vaultSearch.removeDocument(id);
       await Promise.all([refreshVault(), refreshMeta()]);
     } catch (err) {
       setErrorMessage(
@@ -665,9 +720,85 @@ export function App() {
     }
   };
 
+  const handleUndoDelete = async () => {
+    const target = deletedUndo;
+    if (!target) return;
+    if (undoTimerRef.current) {
+      clearTimeout(undoTimerRef.current);
+      undoTimerRef.current = null;
+    }
+    setDeletedUndo(null);
+    try {
+      await db.conversations.put(target);
+      await vaultSearch.upsertDocument(target, { immediate: true });
+      await Promise.all([refreshVault(), refreshMeta()]);
+      setStatusMessage(`Restored "${target.title}".`);
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Could not restore conversation.',
+      );
+    }
+  };
+
+  const isVirtualized = conversations.length > LIST_VIRTUAL_THRESHOLD;
+  const effectiveViewportHeight = listViewportHeight > 0 ? listViewportHeight : 640;
+  const virtualStart = isVirtualized
+    ? Math.max(0, Math.floor(listScrollTop / listItemStridePx) - LIST_OVERSCAN)
+    : 0;
+  const virtualVisibleCount = isVirtualized
+    ? Math.ceil(effectiveViewportHeight / listItemStridePx) + LIST_OVERSCAN * 2
+    : conversations.length;
+  const virtualEnd = isVirtualized
+    ? Math.min(conversations.length, virtualStart + virtualVisibleCount)
+    : conversations.length;
+  const visibleConversations = isVirtualized
+    ? conversations.slice(virtualStart, virtualEnd)
+    : conversations;
+  const virtualPadTop = isVirtualized ? virtualStart * listItemStridePx : 0;
+  const virtualPadBottom = isVirtualized
+    ? Math.max(0, (conversations.length - virtualEnd) * listItemStridePx)
+    : 0;
+
+  useEffect(() => {
+    const el = mainScrollRef.current;
+    if (!el) return;
+    const syncHeight = () => {
+      if (el.clientHeight > 0) {
+        setListViewportHeight(el.clientHeight);
+      }
+    };
+    syncHeight();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(syncHeight);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [activeView, selected]);
+
+  useEffect(() => {
+    if (!isVirtualized || activeView !== 'list' || selected) return;
+    const ul = listRef.current;
+    if (!ul || ul.children.length < 2) return;
+    const first = ul.children[0] as HTMLElement | undefined;
+    const second = ul.children[1] as HTMLElement | undefined;
+    if (!first || !second) return;
+    const measuredStride = second.offsetTop - first.offsetTop;
+    if (measuredStride >= 40 && Math.abs(measuredStride - listItemStridePx) >= 1) {
+      setListItemStridePx(measuredStride);
+    }
+  }, [isVirtualized, activeView, selected, visibleConversations.length, listItemStridePx]);
+
+  const selectedId = selected?.id ?? null;
+
+  useEffect(() => {
+    setListScrollTop(0);
+    if (mainScrollRef.current) {
+      mainScrollRef.current.scrollTop = 0;
+    }
+  }, [query, platformFilter, folderFilter, tagFilter, hasCodeOnly, starredOnly, activeView, selectedId]);
+
   return (
-    <div className="flex min-h-screen flex-col bg-slate-950 text-slate-100">
-      <header className="border-b border-slate-800 px-3.5 py-3 space-y-2.5">
+    <div className="flex h-screen flex-col overflow-hidden bg-slate-950 text-slate-100">
+      <header className="shrink-0 max-h-[60vh] overflow-y-auto border-b border-slate-800 px-3.5 py-3 space-y-2.5">
         <div className="flex items-center justify-between">
           <div>
             <div className="flex items-center gap-1.5">
@@ -824,15 +955,22 @@ export function App() {
               )}
             </div>
             {semanticActive && (
-              <div className="flex items-center justify-between text-[10px] text-blue-300">
-                <span>Showing BYOK semantic similarity ranking</span>
-                <button
-                  type="button"
-                  onClick={() => void refreshVault()}
-                  className="text-slate-400 hover:text-slate-200 hover:underline"
-                >
-                  Back to keyword search
-                </button>
+              <div className="space-y-0.5">
+                <div className="flex items-center justify-between text-[10px] text-blue-300">
+                  <span>Showing BYOK semantic similarity ranking</span>
+                  <button
+                    type="button"
+                    onClick={() => void refreshVault()}
+                    className="text-slate-400 hover:text-slate-200 hover:underline"
+                  >
+                    Back to keyword search
+                  </button>
+                </div>
+                {semanticTruncated && (
+                  <p className="text-[10px] text-amber-300/90">
+                    Ranked top {semanticTruncated.scanned} of {semanticTruncated.total} matching threads by recency — narrow filters to search older chats.
+                  </p>
+                )}
               </div>
             )}
 
@@ -969,6 +1107,19 @@ export function App() {
         {statusMessage && (
           <div className="space-y-1.5 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-xs text-emerald-300">
             <div>{statusMessage}</div>
+            {capturedPartial && (
+              <div className="flex items-center justify-between gap-2 border-t border-emerald-500/20 pt-1.5 text-[11px] text-amber-200">
+                <span>AI response was still streaming — captured partial draft.</span>
+                <button
+                  type="button"
+                  disabled={isCapturing}
+                  onClick={() => void handleCapture(false)}
+                  className="shrink-0 rounded bg-amber-500/20 px-2 py-0.5 font-medium text-amber-200 hover:bg-amber-500/30 disabled:opacity-50"
+                >
+                  Re-capture
+                </button>
+              </div>
+            )}
             {potentiallyTruncated && (
               <div className="flex items-center justify-between gap-2 border-t border-emerald-500/20 pt-1.5 text-[11px] text-amber-200">
                 <span>Long thread may have earlier turns scrolled off-screen.</span>
@@ -982,6 +1133,34 @@ export function App() {
                 </button>
               </div>
             )}
+          </div>
+        )}
+        {deletedUndo && (
+          <div className="flex items-center justify-between gap-2 rounded-md border border-amber-500/40 bg-amber-950/30 px-2.5 py-1.5 text-[11px] text-amber-200">
+            <span className="truncate">Deleted &quot;{deletedUndo.title}&quot;.</span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => void handleUndoDelete()}
+                className="rounded border border-amber-400/50 bg-amber-500/20 px-2 py-0.5 font-semibold text-amber-100 hover:bg-amber-500/30"
+              >
+                Undo
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (undoTimerRef.current) {
+                    clearTimeout(undoTimerRef.current);
+                    undoTimerRef.current = null;
+                  }
+                  setDeletedUndo(null);
+                }}
+                className="text-slate-400 hover:text-slate-200"
+                aria-label="Dismiss undo notice"
+              >
+                ×
+              </button>
+            </div>
           </div>
         )}
         {errorMessage && (
@@ -1181,7 +1360,17 @@ export function App() {
         )}
       </header>
 
-      <main className="flex-1 overflow-y-auto p-3">
+      <main
+        ref={mainScrollRef}
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          setListScrollTop(el.scrollTop);
+          if (el.clientHeight > 0 && el.clientHeight !== listViewportHeight) {
+            setListViewportHeight(el.clientHeight);
+          }
+        }}
+        className="flex-1 min-h-0 overflow-y-auto p-3"
+      >
         {activeView === 'settings' ? (
           <SettingsModal
             license={license}
@@ -1201,7 +1390,6 @@ export function App() {
         ) : activeView === 'prompts' ? (
           <PromptsPanel
             entitlements={entitlements}
-            onOpenUpgrade={() => setActiveView('settings')}
             onClose={() => setActiveView('list')}
           />
         ) : activeView === 'compare' ? (
@@ -1299,8 +1487,16 @@ export function App() {
             </div>
           )
         ) : (
-          <ul className="space-y-2">
-            {conversations.map((conv) => (
+          <ul
+            ref={listRef}
+            className="space-y-2"
+            style={
+              isVirtualized
+                ? { paddingTop: `${virtualPadTop}px`, paddingBottom: `${virtualPadBottom}px` }
+                : undefined
+            }
+          >
+            {visibleConversations.map((conv) => (
               <li
                 key={conv.id}
                 className="rounded-lg border border-slate-800 bg-slate-900/60 p-2.5 transition hover:border-slate-700"
@@ -1314,28 +1510,28 @@ export function App() {
                     <div className="line-clamp-1 text-xs font-medium text-slate-100">
                       {conv.title}
                     </div>
-                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] text-slate-400">
+                    <div className="mt-1 flex items-center gap-1.5 overflow-hidden whitespace-nowrap text-[10px] text-slate-400">
                       <span
-                        className={`rounded border px-1.5 py-0.5 uppercase ${
+                        className={`shrink-0 rounded border px-1.5 py-0.5 uppercase ${
                           PLATFORM_BADGES[conv.platform] ??
                           'border-slate-700 bg-slate-800 text-slate-300'
                         }`}
                       >
                         {conv.platform}
                       </span>
-                      <span>{conv.messages.length} turns</span>
+                      <span className="shrink-0">{conv.messages.length} turns</span>
                       {semanticActive && semanticScores[conv.id] !== undefined && (
-                        <span className="rounded bg-blue-500/15 px-1 py-0.5 text-[9px] font-medium text-blue-300">
+                        <span className="shrink-0 rounded bg-blue-500/15 px-1 py-0.5 text-[9px] font-medium text-blue-300">
                           {Math.round(semanticScores[conv.id]! * 100)}% match
                         </span>
                       )}
                       {conv.hasCode && (
-                        <span className="inline-flex items-center gap-0.5 text-sky-400">
+                        <span className="shrink-0 inline-flex items-center gap-0.5 text-sky-400">
                           <Code2 className="h-3 w-3" /> code
                         </span>
                       )}
                       {conv.tags.slice(0, 3).map((t) => (
-                        <span key={t} className="text-blue-400">
+                        <span key={t} className="truncate text-blue-400">
                           #{t}
                         </span>
                       ))}
@@ -1352,14 +1548,33 @@ export function App() {
                     >
                       <Pin className="h-3.5 w-3.5" />
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleDelete(conv.id)}
-                      className="rounded p-1 text-slate-500 hover:bg-slate-800 hover:text-rose-400"
-                      title="Delete"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
+                    {confirmDeleteId === conv.id ? (
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => void handleDelete(conv.id)}
+                          className="rounded border border-rose-500/50 bg-rose-500/20 px-1.5 py-0.5 text-[10px] font-medium text-rose-200 hover:bg-rose-500/30"
+                        >
+                          Delete
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(null)}
+                          className="rounded border border-slate-700 px-1.5 py-0.5 text-[10px] text-slate-300 hover:bg-slate-800"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(conv.id)}
+                        className="rounded p-1 text-slate-500 hover:bg-slate-800 hover:text-rose-400"
+                        title="Delete"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
                   </div>
                 </div>
               </li>

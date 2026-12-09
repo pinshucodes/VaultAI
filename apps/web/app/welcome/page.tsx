@@ -1,11 +1,12 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import {
-  AlertCircle,
   ArrowLeft,
   CheckCircle2,
   KeyRound,
   Laptop,
+  Mail,
+  MessageSquare,
   Settings,
   Sparkles,
 } from 'lucide-react';
@@ -13,10 +14,16 @@ import Footer from '../../components/Footer';
 import { GetExtensionButton } from '../../components/InstallExtensionModal';
 import Navbar from '../../components/Navbar';
 
+const SUPPORT_EMAIL =
+  process.env.NEXT_PUBLIC_SUPPORT_EMAIL?.trim() || 'amartyaanand94@gmail.com';
+
 export const metadata: Metadata = {
   title: 'Welcome to VaultAI Pro — Activate Your License Key',
   description:
     'Activate your VaultAI Pro or Lifetime license key in 30 seconds inside the VaultAI Chrome & Edge Side Panel.',
+  alternates: {
+    canonical: '/welcome',
+  },
   robots: {
     index: false,
     follow: true,
@@ -97,19 +104,36 @@ export default function WelcomePage() {
             </div>
           </div>
 
-          <div className="mt-8 flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+          <div className="mt-8 flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-3">
             <GetExtensionButton
               label="Need the Extension? Install Now"
               className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 text-white text-xs sm:text-sm font-semibold hover:from-blue-500 hover:to-indigo-500 shadow-lg shadow-blue-500/25 transition-all"
             />
-            <Link
-              href="/report"
+            <a
+              href={`mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent('VaultAI Pro License Activation Support')}`}
               className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl border border-slate-700 bg-slate-900 text-slate-200 text-xs sm:text-sm font-medium hover:bg-slate-800 hover:text-white transition-all"
             >
-              <AlertCircle className="w-4 h-4 text-amber-400" />
-              <span>License or Activation Issue? Contact Support</span>
+              <Mail className="w-4 h-4 text-amber-400" />
+              <span>Email License Support</span>
+            </a>
+            <Link
+              href="/report?mode=support"
+              className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl border border-slate-800 bg-slate-950 text-slate-300 text-xs font-medium hover:bg-slate-900 hover:text-white transition-all"
+            >
+              <MessageSquare className="w-4 h-4 text-blue-400" />
+              <span>Submit Support Inquiry</span>
             </Link>
           </div>
+          <p className="mt-2.5 text-[11px] text-slate-400">
+            License or billing help: email{' '}
+            <a
+              href={`mailto:${SUPPORT_EMAIL}`}
+              className="text-blue-400 hover:underline font-mono"
+            >
+              {SUPPORT_EMAIL}
+            </a>{' '}
+            with your order ID — replies within 1 business day.
+          </p>
 
           <div className="mt-6 pt-5 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
             <span className="inline-flex items-center gap-1.5">

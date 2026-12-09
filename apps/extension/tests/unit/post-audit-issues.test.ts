@@ -460,8 +460,12 @@ describe('Post-Audit Issues (3.2 Obsidian URI, 3.3 BYOK Semantic, 3.4 Bulk Scope
     const seenPayloads: string[] = [];
 
     const fetchSpy = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
-      expect(String(url)).toContain(GEMINI_EMBEDDING_MODEL);
-      expect(String(url)).not.toContain('text-embedding-004');
+      const urlStr = String(url);
+      expect(urlStr).toContain(GEMINI_EMBEDDING_MODEL);
+      expect(urlStr).not.toContain('text-embedding-004');
+      expect(urlStr).not.toContain('key=');
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      expect(headers['x-goog-api-key']).toBe('gem_test_key');
       const bodyStr = String(init?.body ?? '');
       seenPayloads.push(bodyStr);
       const lower = bodyStr.toLowerCase();
@@ -1086,7 +1090,7 @@ describe('Post-Audit Issues (3.2 Obsidian URI, 3.3 BYOK Semantic, 3.4 Bulk Scope
         saveNotionBtn.click();
         await new Promise((r) => setTimeout(r, 10));
       });
-      expect(containsSpy).toHaveBeenCalledWith({ origins: ['https://api.notion.com/*'] });
+      expect(containsSpy).not.toHaveBeenCalled();
       expect(requestSpy).toHaveBeenCalledWith({ origins: ['https://api.notion.com/*'] });
       expect(container.textContent).toContain('Host permission for https://api.notion.com/* was declined');
       expect(await getNotionConfig()).toBeNull();

@@ -2,6 +2,9 @@
   "name": "vaultai-workspace",
   "private": true,
   "version": "1.0.0",
+  "engines": {
+    "node": ">=20.12.0"
+  },
   "scripts": {
     "build": "pnpm --filter vaultai-web build",
     "dev:ext": "pnpm --filter vaultai-extension dev",

@@ -8,15 +8,28 @@ export type ByokProvider = 'gemini' | 'openai';
 export interface ByokConfig {
   provider: ByokProvider;
   apiKey: string;
+  embeddingModel?: string;
 }
 
 export const BYOK_STORAGE_KEY = 'vaultai_byok_config_v1';
-export const GEMINI_EMBEDDING_MODEL = 'gemini-embedding-2';
+export const GEMINI_EMBEDDING_MODEL = 'gemini-embedding-001';
+export const GEMINI_TEXT_MODEL = 'gemini-3.5-flash-lite';
 export const OPENAI_EMBEDDING_MODEL = 'text-embedding-3-small';
 const EMBEDDING_META_PREFIX = 'byok_emb_v1:';
-const MAX_SEMANTIC_CANDIDATES = 50;
+export const MAX_SEMANTIC_CANDIDATES = 50;
 const MAX_NEW_EMBEDDINGS_PER_SEARCH = 50;
 const EMBEDDING_CONCURRENCY = 4;
+
+function resolveGeminiEmbeddingModel(config: ByokConfig): string {
+  const override = config.embeddingModel?.trim().replace(/^models\//, '');
+  return override || GEMINI_EMBEDDING_MODEL;
+}
+
+const ByokConfigSchema = z.object({
+  provider: z.enum(['gemini', 'openai']),
+  apiKey: z.string().trim().min(1),
+  embeddingModel: z.string().trim().min(1).optional(),
+});
 
 const AutoTagResponseSchema = z.object({
   suggestedTitle: z.string().min(1).max(120),
@@ -28,21 +41,22 @@ export type AutoTagSuggestion = z.infer<typeof AutoTagResponseSchema>;
 export async function getByokConfig(): Promise<ByokConfig | null> {
   try {
     const stored = await chrome.storage.local.get(BYOK_STORAGE_KEY);
-    const cfg = stored[BYOK_STORAGE_KEY] as Partial<ByokConfig> | undefined;
-    if ((cfg?.provider === 'gemini' || cfg?.provider === 'openai') && cfg?.apiKey) {
-      return { provider: cfg.provider, apiKey: cfg.apiKey };
-    }
-    return null;
+    const parsed = ByokConfigSchema.safeParse(stored[BYOK_STORAGE_KEY]);
+    if (!parsed.success) return null;
+    const { provider, apiKey, embeddingModel } = parsed.data;
+    return embeddingModel ? { provider, apiKey, embeddingModel } : { provider, apiKey };
   } catch {
     return null;
   }
 }
 
 export async function saveByokConfig(config: ByokConfig): Promise<void> {
+  const embeddingModel = config.embeddingModel?.trim();
   await chrome.storage.local.set({
     [BYOK_STORAGE_KEY]: {
       provider: config.provider,
       apiKey: config.apiKey.trim(),
+      ...(embeddingModel ? { embeddingModel } : {}),
     },
   });
 }
@@ -106,12 +120,16 @@ export async function embedText(
   }
 
   if (config.provider === 'gemini') {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_EMBEDDING_MODEL}:embedContent?key=${encodeURIComponent(config.apiKey)}`;
+    const modelId = resolveGeminiEmbeddingModel(config);
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:embedContent`;
     const res = await fetchImpl(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': config.apiKey,
+      },
       body: JSON.stringify({
-        model: `models/${GEMINI_EMBEDDING_MODEL}`,
+        model: `models/${modelId}`,
         content: { parts: [{ text: safeText }] },
       }),
     });
@@ -144,10 +162,12 @@ export async function embedText(
   return values.map((v) => Number(v) || 0);
 }
 
-interface CachedEmbeddingRecord {
-  updatedAt: string;
-  vector: number[];
-}
+const CachedEmbeddingRecordSchema = z.object({
+  updatedAt: z.string().min(1),
+  vector: z.array(z.number().finite()).min(1),
+});
+
+type CachedEmbeddingRecord = z.infer<typeof CachedEmbeddingRecordSchema>;
 
 /**
  * Ranks conversations semantically against a natural-language query using
@@ -161,6 +181,7 @@ export async function semanticSearchConversations(
     fetchImpl?: typeof fetch;
     database?: VaultDatabase;
     topK?: number;
+    onTruncated?: (info: { scanned: number; total: number }) => void;
   } = {},
 ): Promise<Array<{ conversation: Conversation; score: number }>> {
   const trimmedQuery = query.trim();
@@ -171,8 +192,17 @@ export async function semanticSearchConversations(
   const topK = options.topK ?? 15;
 
   const queryVector = await embedText(trimmedQuery, config, fetchImpl);
-  const modelId = config.provider === 'gemini' ? GEMINI_EMBEDDING_MODEL : OPENAI_EMBEDDING_MODEL;
+  const modelId =
+    config.provider === 'gemini'
+      ? resolveGeminiEmbeddingModel(config)
+      : OPENAI_EMBEDDING_MODEL;
   const scoped = candidates.slice(0, MAX_SEMANTIC_CANDIDATES);
+  if (candidates.length > MAX_SEMANTIC_CANDIDATES) {
+    options.onTruncated?.({
+      scanned: MAX_SEMANTIC_CANDIDATES,
+      total: candidates.length,
+    });
+  }
   const vectors: Array<{ conversationId: string; vector: number[] }> = [];
   const uncached: Array<{ conv: Conversation; metaKey: string; input: string }> = [];
 
@@ -182,14 +212,13 @@ export async function semanticSearchConversations(
 
     try {
       const cached = await database.meta.get(metaKey);
-      const val = cached?.value as Partial<CachedEmbeddingRecord> | undefined;
+      const parsedCache = CachedEmbeddingRecordSchema.safeParse(cached?.value);
       if (
-        val &&
-        val.updatedAt === conv.updatedAt &&
-        Array.isArray(val.vector) &&
-        val.vector.length === queryVector.length
+        parsedCache.success &&
+        parsedCache.data.updatedAt === conv.updatedAt &&
+        parsedCache.data.vector.length === queryVector.length
       ) {
-        vector = val.vector;
+        vector = parsedCache.data.vector;
       }
     } catch {
       // Fall back to fresh embedding if meta read fails
@@ -287,10 +316,13 @@ export async function suggestTitleAndTags(
   ].join('\n\n');
 
   if (config.provider === 'gemini') {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(config.apiKey)}`;
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_TEXT_MODEL}:generateContent`;
     const res = await fetchImpl(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': config.apiKey,
+      },
       body: JSON.stringify({
         contents: [{ parts: [{ text: prompt }] }],
         generationConfig: { responseMimeType: 'application/json' },

@@ -2,9 +2,22 @@ name = "vaultai-worker"
 main = "src/index.ts"
 compatibility_date = "2026-01-01"
 
+[observability]
+enabled = true
+
+[observability.logs]
+enabled = true
+invocation_logs = true
+
 [[kv_namespaces]]
 binding = "SELECTOR_KV"
 id = "5a12e55d5ece4a0fb040d990e80e14f4"
+
+[[unsafe.bindings]]
+name = "REPORT_RATE_LIMITER"
+type = "ratelimit"
+namespace_id = "1001"
+simple = { limit = 5, period = 60 }
 
 [env.staging]
 name = "vaultai-worker-staging"
@@ -12,6 +25,11 @@ vars = { ENVIRONMENT = "staging" }
 [[env.staging.kv_namespaces]]
 binding = "SELECTOR_KV"
 id = "5a12e55d5ece4a0fb040d990e80e14f4"
+[[env.staging.unsafe.bindings]]
+name = "REPORT_RATE_LIMITER"
+type = "ratelimit"
+namespace_id = "1001"
+simple = { limit = 5, period = 60 }
 
 [env.production]
 name = "vaultai-worker-prod"
@@ -19,3 +37,8 @@ vars = { ENVIRONMENT = "production" }
 [[env.production.kv_namespaces]]
 binding = "SELECTOR_KV"
 id = "1f31878d5ab84ebba1e7f07387b1c203"
+[[env.production.unsafe.bindings]]
+name = "REPORT_RATE_LIMITER"
+type = "ratelimit"
+namespace_id = "1002"
+simple = { limit = 5, period = 60 }

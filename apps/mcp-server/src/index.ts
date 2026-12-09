@@ -3,7 +3,9 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import {
+  DEFAULT_MAX_THREAD_CHARS,
   extractCodeBlocksFromMarkdown,
+  formatThreadResponse,
   loadLocalThreads,
   resolveExportSources,
   threadHasCode,
@@ -11,6 +13,12 @@ import {
 } from './loader.js';
 
 const EXPORT_SOURCES = resolveExportSources(process.env.VAULTAI_EXPORT_DIR);
+const ENV_MAX_THREAD_CHARS = (() => {
+  const parsed = Number(process.env.VAULTAI_MAX_THREAD_CHARS);
+  return Number.isFinite(parsed) && parsed >= 500
+    ? Math.floor(parsed)
+    : DEFAULT_MAX_THREAD_CHARS;
+})();
 
 function readVaultThreads(): VaultThread[] {
   return loadLocalThreads(EXPORT_SOURCES);
@@ -107,9 +115,12 @@ server.tool(
 
 server.tool(
   'get_thread',
-  'Retrieve the full Markdown transcript of a saved VaultAI conversation by ID.',
-  { conversationId: z.string().min(1).max(200).regex(/^[a-zA-Z0-9_\-.:]+$/, 'Invalid conversation ID format') },
-  async ({ conversationId }) => {
+  'Retrieve the Markdown transcript of a saved VaultAI conversation by ID (truncates very large threads cleanly unless maxChars is increased).',
+  {
+    conversationId: z.string().min(1).max(200).regex(/^[a-zA-Z0-9_\-.:]+$/, 'Invalid conversation ID format'),
+    maxChars: z.number().int().min(500).max(500_000).optional(),
+  },
+  async ({ conversationId, maxChars }) => {
     const thread = readVaultThreads().find((t) => t.id === conversationId);
     if (!thread) {
       return {
@@ -117,16 +128,8 @@ server.tool(
         isError: true,
       };
     }
-    const markdown = [
-      `# ${thread.title || 'Untitled'} (${String(thread.platform || 'unknown').toUpperCase()})`,
-      `Source: ${thread.url || 'N/A'}`,
-      '',
-      ...(Array.isArray(thread.messages) ? thread.messages : []).map(
-        (m) => `## ${String(m?.role || 'unknown').toUpperCase()}\n\n${m?.contentMarkdown || ''}`,
-      ),
-    ].join('\n\n');
-
-    return { content: [{ type: 'text', text: markdown }] };
+    const formatted = formatThreadResponse(thread, maxChars ?? ENV_MAX_THREAD_CHARS);
+    return { content: [{ type: 'text', text: formatted.text }] };
   },
 );
 

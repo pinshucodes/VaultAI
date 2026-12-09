@@ -70,6 +70,93 @@ function formatInlineMarkdown(escapedRaw: string): string {
   return out;
 }
 
+export function splitMarkdownTableRow(rowLine: string): string[] {
+  let trimmed = rowLine.trim();
+  if (trimmed.startsWith('|')) {
+    trimmed = trimmed.slice(1);
+  }
+  if (trimmed.endsWith('|')) {
+    let backslashCount = 0;
+    for (let k = trimmed.length - 2; k >= 0 && trimmed[k] === '\\'; k -= 1) {
+      backslashCount += 1;
+    }
+    if (backslashCount % 2 === 0) {
+      trimmed = trimmed.slice(0, -1);
+    }
+  }
+
+  const cells: string[] = [];
+  let current = '';
+
+  for (let idx = 0; idx < trimmed.length; idx += 1) {
+    const ch = trimmed[idx]!;
+    if (ch === '\\' && idx + 1 < trimmed.length) {
+      const next = trimmed[idx + 1]!;
+      if (next === '|') {
+        current += '|';
+        idx += 1;
+        continue;
+      }
+      current += ch + next;
+      idx += 1;
+      continue;
+    }
+    if (ch === '`') {
+      let tickCount = 1;
+      while (idx + tickCount < trimmed.length && trimmed[idx + tickCount] === '`') {
+        tickCount += 1;
+      }
+      const fence = '`'.repeat(tickCount);
+      const closeIdx = trimmed.indexOf(fence, idx + tickCount);
+      if (closeIdx !== -1) {
+        current += trimmed.slice(idx, closeIdx + tickCount);
+        idx = closeIdx + tickCount - 1;
+        continue;
+      }
+      current += fence;
+      idx += tickCount - 1;
+      continue;
+    }
+    if (ch === '$' && (idx === 0 || trimmed[idx - 1] !== '\\')) {
+      const rest = trimmed.slice(idx);
+      const mathSpan =
+        rest.match(/^\$\$(?:\\\$|[^$])+?\$\$/) ??
+        rest.match(/^\$(?!\s)(?:\\\$|[^$\n])+?(?<!\s)\$(?![0-9])/);
+      if (mathSpan) {
+        current += mathSpan[0];
+        idx += mathSpan[0].length - 1;
+        continue;
+      }
+    }
+    if (ch === '|') {
+      cells.push(current.trim());
+      current = '';
+      continue;
+    }
+    current += ch;
+  }
+  cells.push(current.trim());
+  return cells;
+}
+
+export function formatTocLabel(rawMarkdown: string, maxLen = 90): string {
+  const cleaned = rawMarkdown
+    .replace(/\r\n/g, '\n')
+    .replace(/^`{3,}[^\n]*$/gm, ' ')
+    .replace(/!\[([^\]]*)\]\([^)]+\)/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/^\s{0,3}#{1,6}\s+/gm, '')
+    .replace(/^\s{0,3}>\s?/gm, '')
+    .replace(/^\s*[-*+]\s+/gm, '')
+    .replace(/(\*\*|__|~~|`)/g, '')
+    .replace(/\*(?!\s)([^*\n]+?)(?<!\s)\*/g, '$1')
+    .replace(/(?<![a-zA-Z0-9_])_(?!\s)([^_\n]+?)(?<!\s)_(?![a-zA-Z0-9_])/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleaned) return 'Prompt';
+  return cleaned.length > maxLen ? `${cleaned.slice(0, maxLen)}…` : cleaned;
+}
+
 export function renderMarkdownWithKatex(md: string): string {
   const nonce = Math.random().toString(36).slice(2, 10);
   const placeholders: string[] = [];
@@ -112,7 +199,8 @@ export function renderMarkdownWithKatex(md: string): string {
   const rawLines = working.split('\n');
   const htmlBlocks: string[] = [];
 
-  const isTableSep = (s: string) => /^\|?[\s:-]+\|[\s|:-]+$/.test(s.trim());
+  const isTableSep = (s: string) =>
+    /^\|?(?:\s*:?-{1,}:?\s*\|)+(?:\s*:?-{1,}:?\s*)?\|?$/.test(s.trim());
   const isUl = (s: string) => /^\s*[-*]\s+/.test(s);
   const isOl = (s: string) => /^\s*\d+\.\s+/.test(s);
   const isQuote = (s: string) => /^\s*>/.test(s);
@@ -153,11 +241,7 @@ export function renderMarkdownWithKatex(md: string): string {
 
     if (line.includes('|') && i + 1 < rawLines.length && isTableSep(rawLines[i + 1] ?? '')) {
       const parseRow = (rowLine: string) =>
-        rowLine
-          .trim()
-          .replace(/^\||\|$/g, '')
-          .split('|')
-          .map((c) => formatInlineMarkdown(escapeHtml(c.trim())));
+        splitMarkdownTableRow(rowLine).map((c) => formatInlineMarkdown(escapeHtml(c)));
       const headerCells = parseRow(line);
       i += 2;
       const bodyRows: string[][] = [];
@@ -246,8 +330,12 @@ export function PrintView() {
   useEffect(() => {
     void (async () => {
       try {
+        const jobId =
+          typeof window !== 'undefined'
+            ? (new URLSearchParams(window.location.search).get('jobId') ?? undefined)
+            : undefined;
         const [activeJob, cachedLicense] = await Promise.all([
-          loadPrintJob(),
+          loadPrintJob(jobId),
           getCachedLicenseState(),
         ]);
         setLicense(cachedLicense);
@@ -396,10 +484,7 @@ export function PrintView() {
             <ol>
               {userPrompts.map(({ msg, idx }) => (
                 <li key={msg.id}>
-                  <a href={`#turn-${idx}`}>
-                    {msg.contentMarkdown.slice(0, 90)}
-                    {msg.contentMarkdown.length > 90 ? '…' : ''}
-                  </a>
+                  <a href={`#turn-${idx}`}>{formatTocLabel(msg.contentMarkdown)}</a>
                 </li>
               ))}
             </ol>

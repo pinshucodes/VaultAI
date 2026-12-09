@@ -18,6 +18,7 @@ interface RedactionRule {
   group: keyof RedactionOptions;
   regex: RegExp;
   replacement: string | ((...args: string[]) => string);
+  skipIf?: (match: string, fullInput: string, offset: number) => boolean;
 }
 
 const REDACTION_RULES: RedactionRule[] = [
@@ -100,9 +101,40 @@ const REDACTION_RULES: RedactionRule[] = [
     replacement: '[REDACTED_NOTION_TOKEN]',
   },
   {
+    category: 'supabase_token',
+    group: 'redactApiKeys',
+    regex: /\bsbp_[a-zA-Z0-9]{20,}\b/g,
+    replacement: '[REDACTED_SUPABASE_TOKEN]',
+  },
+  {
+    category: 'dodo_key',
+    group: 'redactApiKeys',
+    regex: /\bdodo_(?:live_|test_)?[a-zA-Z0-9_-]{16,}\b/g,
+    replacement: '[REDACTED_DODO_KEY]',
+  },
+  {
+    category: 'vercel_token',
+    group: 'redactApiKeys',
+    regex: /\bvcp_[a-zA-Z0-9]{16,}\b/g,
+    replacement: '[REDACTED_VERCEL_TOKEN]',
+  },
+  {
     category: 'env_secret',
     group: 'redactApiKeys',
-    regex: /\b((?:[A-Z][A-Z0-9_]*_)?(?:API_KEY|SECRET_KEY|ACCESS_TOKEN|AUTH_TOKEN|PRIVATE_KEY|SECRET|PASSWORD|TOKEN)\s*=\s*)(?!\[REDACTED_)(?:"[^"\r\n]{8,}"|'[^'\r\n]{8,}'|[^\s"'#\r\n]{8,})/g,
+    regex: /\b((?:[a-zA-Z][a-zA-Z0-9_]*_)?(?:api_key|apiKey|secret_key|secretKey|access_token|accessToken|auth_token|authToken|private_key|privateKey|client_secret|clientSecret|secret|password|passwd|token)\s*=\s*)(?!["']?\[REDACTED_)(?:"[^"\r\n]{8,}"|'[^'\r\n]{8,}'|[^\s"'#\r\n]{8,})/gi,
+    replacement: (_m: string, prefix: string) => `${prefix}[REDACTED_ENV_SECRET]`,
+  },
+  {
+    category: 'env_secret',
+    group: 'redactApiKeys',
+    regex: /((?:["'](?:[a-zA-Z][a-zA-Z0-9_]*_)?(?:api_?key|secret_?key|access_?token|auth_?token|private_?key|client_?secret|secret|password|passwd|token)["']|\b(?:[a-zA-Z][a-zA-Z0-9_]*_)?(?:api_?key|secret_?key|access_?token|auth_?token|private_?key|client_?secret|secret|password|passwd|token))\s*:\s*)(["'])(?!\[REDACTED_)[^"'\r\n]{8,}\2/gi,
+    replacement: (_m: string, prefix: string, quote: string) =>
+      `${prefix}${quote}[REDACTED_ENV_SECRET]${quote}`,
+  },
+  {
+    category: 'env_secret',
+    group: 'redactApiKeys',
+    regex: /(^[ \t]*(?:[a-zA-Z][a-zA-Z0-9_]*_)?(?:api_?key|secret_?key|access_?token|auth_?token|private_?key|client_?secret|secret|password|passwd|token)\s*:\s+)(?!\[REDACTED_|["'{\[])[^\s"'#\r\n]{8,}/gim,
     replacement: (_m: string, prefix: string) => `${prefix}[REDACTED_ENV_SECRET]`,
   },
   {
@@ -129,12 +161,29 @@ const REDACTION_RULES: RedactionRule[] = [
     group: 'redactEmails',
     regex: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g,
     replacement: '[REDACTED_EMAIL]',
+    skipIf: (match: string, fullInput: string, offset: number) => {
+      if (/^git@/i.test(match)) return true;
+      const before = fullInput.slice(Math.max(0, offset - 16), offset);
+      if (/ssh:\/\/[^\s]*$/i.test(before)) return true;
+      const after = fullInput.slice(offset + match.length);
+      if (/^:[A-Za-z0-9_~./-]/.test(after)) return true;
+      return false;
+    },
   },
   {
     category: 'phone',
     group: 'redactPhones',
-    regex: /\b(?:\+?\d{1,3}[-.\s]?)?(?:\(?\d{3}\)?[-.\s]?)\d{3}[-.\s]?\d{4}\b/g,
+    regex: /(?<!\d)(?:\+\d{1,3}[-.\s](?:\(\d{1,5}\)[-.\s]?|\d{1,5}[-.\s])(?:\d{1,5}[-.\s]?){1,4}\d{2,5}|(?:\+\d{1,3}[-.\s])?(?:\(\d{3}\)[-.\s]?|\d{3}[-.\s])\d{3}[-.\s]\d{4}|\+\d{1,3}[-.\s]?\d{7,12})(?!\d)/g,
     replacement: '[REDACTED_PHONE]',
+    skipIf: (match: string, fullInput: string, offset: number) => {
+      const digits = match.replace(/\D/g, '');
+      if (digits.length < 7 || digits.length > 15) return true;
+      const beforeChar = offset > 0 ? (fullInput[offset - 1] ?? '') : '';
+      if (beforeChar === '.' || beforeChar === '/' || /[A-Za-z0-9]/.test(beforeChar)) {
+        return true;
+      }
+      return false;
+    },
   },
 ];
 
@@ -156,6 +205,15 @@ export function redactSecretsAndPii(
   for (const rule of REDACTION_RULES) {
     if (!effective[rule.group]) continue;
     text = text.replace(rule.regex, (...args: unknown[]) => {
+      const fullMatch = String(args[0] ?? '');
+      // args layout from String.prototype.replace: (match, ...captures, offset, fullInput)
+      const fullInput = String(args[args.length - 1] ?? '');
+      const offset = Number(args[args.length - 2] ?? 0);
+
+      if (rule.skipIf?.(fullMatch, fullInput, offset)) {
+        return fullMatch;
+      }
+
       redactionCount += 1;
       found.add(rule.category);
       if (typeof rule.replacement === 'function') {
@@ -179,9 +237,11 @@ export function redactConversation(
   let totalCount = 0;
   const categories = new Set<string>();
 
-  const apply = (val: string) => {
+  const apply = (val: string, countFindings = true) => {
     const res = redactSecretsAndPii(val, options);
-    totalCount += res.redactionCount;
+    if (countFindings) {
+      totalCount += res.redactionCount;
+    }
     res.categoriesFound.forEach((c) => categories.add(c));
     return res.text;
   };
@@ -192,15 +252,25 @@ export function redactConversation(
     url: apply(conversation.url),
     model: conversation.model ? apply(conversation.model) : conversation.model,
     tags: conversation.tags.map((t) => apply(t)),
-    messages: conversation.messages.map((m) => ({
-      ...m,
-      contentMarkdown: apply(m.contentMarkdown),
-      codeBlocks: m.codeBlocks.map((b) => ({
-        ...b,
-        code: apply(b.code),
-        filename: b.filename ? apply(b.filename) : b.filename,
-      })),
-    })),
+    messages: conversation.messages.map((m) => {
+      const normalizedMd = m.contentMarkdown.replace(/\r\n/g, '\n');
+      const redactedContent = apply(m.contentMarkdown, true);
+      const redactedBlocks = m.codeBlocks.map((b) => {
+        const normalizedCode = b.code.replace(/\r\n/g, '\n').trim();
+        const isDuplicateOfBody =
+          normalizedCode.length > 0 && normalizedMd.includes(normalizedCode);
+        return {
+          ...b,
+          code: apply(b.code, !isDuplicateOfBody),
+          filename: b.filename ? apply(b.filename) : b.filename,
+        };
+      });
+      return {
+        ...m,
+        contentMarkdown: redactedContent,
+        codeBlocks: redactedBlocks,
+      };
+    }),
   };
 
   return {

@@ -43,14 +43,15 @@ import {
   DODO_CONFIG,
   activateLicenseKey,
   deactivateLicenseKey,
+  forceClearLocalLicenseState,
   isDodoTestMode,
 } from '@/core/licensing/dodo';
 import type { VaultEntitlements } from '@/core/licensing/entitlements';
 import type { LicenseState } from '@/core/schema/conversation';
 import {
   NOTION_HOST_ORIGIN,
-  ensureOptionalHostPermission,
   getByokHostOrigin,
+  requestOptionalHostPermission,
 } from '@/core/security/permissions';
 import { vaultSearch } from '@/core/search/indexer';
 import { db, listConversations } from '@/core/storage/db';
@@ -94,6 +95,7 @@ export function SettingsModal({
     controlledSettings ?? DEFAULT_SETTINGS,
   );
   const [busy, setBusy] = useState(false);
+  const [showForceDeactivate, setShowForceDeactivate] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -204,6 +206,7 @@ export function SettingsModal({
     setBusy(true);
     setError(null);
     setMessage(null);
+    setShowForceDeactivate(false);
     try {
       const next = await activateLicenseKey(keyInput);
       onLicenseChanged(next);
@@ -219,6 +222,7 @@ export function SettingsModal({
     setBusy(true);
     setError(null);
     setMessage(null);
+    setShowForceDeactivate(false);
     try {
       const next = await deactivateLicenseKey();
       onLicenseChanged(next);
@@ -226,6 +230,26 @@ export function SettingsModal({
       setMessage('Device deactivated. You can now activate another browser.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Deactivation failed.');
+      setShowForceDeactivate(true);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleForceClearLocalLicense = async () => {
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const next = await forceClearLocalLicenseState();
+      onLicenseChanged(next);
+      setKeyInput('');
+      setShowForceDeactivate(false);
+      setMessage(
+        'Cleared local license state on this browser (warning: device slot may remain active on server).',
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not clear local license state.');
     } finally {
       setBusy(false);
     }
@@ -383,7 +407,7 @@ export function SettingsModal({
         setError('Enter both Notion Integration Token and Database ID (or clear both to remove).');
         return;
       }
-      await ensureOptionalHostPermission(NOTION_HOST_ORIGIN, 'Notion Direct Push');
+      await requestOptionalHostPermission(NOTION_HOST_ORIGIN, 'Notion Direct Push');
       await saveNotionConfig({ token: notionToken, databaseId: notionDbId });
       setMessage('Saved Notion integration settings locally.');
     } catch (err) {
@@ -400,7 +424,7 @@ export function SettingsModal({
         setMessage('Cleared local BYOK API key.');
         return;
       }
-      await ensureOptionalHostPermission(
+      await requestOptionalHostPermission(
         getByokHostOrigin(byokProvider),
         `${byokProvider === 'gemini' ? 'Gemini' : 'OpenAI'} BYOK AI features`,
       );
@@ -454,7 +478,7 @@ export function SettingsModal({
             Unlimited Styled KaTeX PDFs &amp; Themes, Code ZIP, CONTEXT.md, and Cross-Model Diff.
           </p>
           <p className="text-[10px] text-blue-300/90">
-            Launch-Week Early Bird: $39 Lifetime is a limited-time launch offer before we retire Lifetime and raise Pro to $19/yr post-launch.
+            Launch-Week Early Bird: $39 Lifetime is a limited-time launch offer before we retire Lifetime and raise Annual Pro pricing post-launch.
           </p>
           {import.meta.env.DEV && isDodoTestMode() && (
             <p className="rounded border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-[10px] text-amber-300">
@@ -600,14 +624,31 @@ export function SettingsModal({
             {busy ? 'Activating…' : 'Activate License'}
           </button>
         ) : (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void handleDeactivate()}
-            className="w-full rounded-md border border-rose-500/40 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-300"
-          >
-            Deactivate This Browser
-          </button>
+          <div className="space-y-1.5">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleDeactivate()}
+              className="w-full rounded-md border border-rose-500/40 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-300 hover:bg-rose-500/20 disabled:opacity-40"
+            >
+              {busy ? 'Deactivating…' : 'Deactivate This Browser'}
+            </button>
+            {showForceDeactivate && (
+              <div className="rounded-md border border-amber-500/40 bg-amber-950/30 p-2 space-y-1.5 text-[10px] text-amber-200">
+                <p>
+                  Warning: Server deactivation could not be confirmed. Forcing a local reset removes Pro on this browser, but the device slot may remain active on Dodo Payments.
+                </p>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleForceClearLocalLicense()}
+                  className="w-full rounded border border-amber-500/50 bg-amber-500/15 px-2.5 py-1 text-[11px] font-medium text-amber-100 hover:bg-amber-500/25 disabled:opacity-40"
+                >
+                  Force clear local state anyway
+                </button>
+              </div>
+            )}
+          </div>
         )}
         {license.graceExpiresAt && entitlements.isPro && (
           <p className="flex items-center gap-1 text-[10px] text-slate-400">

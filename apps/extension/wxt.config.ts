@@ -50,6 +50,7 @@ export default defineConfig({
       'https://perplexity.ai/*',
       'https://grok.com/*',
       'https://notebooklm.google.com/*',
+      'https://live.dodopayments.com/*',
     ],
     optional_host_permissions: [
       'https://api.notion.com/*',

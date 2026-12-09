@@ -11,7 +11,7 @@ export type VaultMessage =
   | { type: 'EXTRACT_CONVERSATION'; fullScroll?: boolean }
   | { type: 'START_MANUAL_PICKER' }
   | { type: 'SHOW_CAPTURE_TOAST'; ok: boolean; message: string }
-  | { type: 'UPSERT_CONVERSATION_DIRECT'; payload: CapturedConversationInput };
+  | { type: 'UPSERT_CONVERSATION_DIRECT'; payload: CapturedConversationInput; isPartial?: boolean };
 
 export interface ActiveTabStatusResponse {
   ok: true;
@@ -25,6 +25,7 @@ export interface ExtractConversationResponse {
   ok: true;
   payload: CapturedConversationInput;
   potentiallyTruncated?: boolean;
+  isPartial?: boolean;
 }
 
 export interface CaptureActiveTabResponse {
@@ -32,6 +33,7 @@ export interface CaptureActiveTabResponse {
   conversation: Conversation;
   isNew: boolean;
   potentiallyTruncated?: boolean;
+  isPartial?: boolean;
 }
 
 export interface AckResponse {

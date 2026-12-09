@@ -1,6 +1,8 @@
 interface Env {
   ENVIRONMENT?: string;
+  ALLOWED_ORIGINS?: string;
   SELECTOR_KV?: KVNamespace;
+  REPORT_RATE_LIMITER?: RateLimit;
 }
 
 const ALLOWED_PLATFORMS = new Set([
@@ -14,8 +16,14 @@ const ALLOWED_PLATFORMS = new Set([
   'other',
 ]);
 
+const ALLOWED_REPORT_CATEGORIES = new Set(['broken-platform', 'license-support']);
+
 const MAX_REPORT_BODY_BYTES = 2048;
-const MAX_REPORTS_PER_HOUR = 5;
+const MAX_ISOLATE_REPORTS_PER_HOUR = 10;
+const ISOLATE_RATE_MAP_MAX_ENTRIES = 1024;
+const isolateHourlyRateMap = new Map<string, { count: number; bucket: number }>();
+
+const PRODUCTION_REPORT_ORIGINS = new Set(['https://vaultai.itsstoic.online']);
 
 const DEFAULT_SELECTOR_PAYLOAD = {
   version: '2026.12.07-3',
@@ -119,10 +127,7 @@ const DEFAULT_SELECTOR_PAYLOAD = {
   },
 };
 
-const CORS_HEADERS = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type',
+const SECURITY_HEADERS = {
   'Content-Security-Policy': "default-src 'none'",
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
@@ -130,19 +135,160 @@ const CORS_HEADERS = {
   'Referrer-Policy': 'strict-origin-when-cross-origin',
 };
 
+const SELECTORS_CORS_HEADERS = {
+  ...SECURITY_HEADERS,
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, Accept',
+};
+
+function isAllowedReportOrigin(origin: string, env: Env): boolean {
+  if (PRODUCTION_REPORT_ORIGINS.has(origin)) return true;
+
+  if (env.ALLOWED_ORIGINS) {
+    const extra = env.ALLOWED_ORIGINS.split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (extra.includes(origin)) return true;
+  }
+
+  // Allow localhost / 127.0.0.1 in non-production environments only
+  if (env.ENVIRONMENT !== 'production') {
+    if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d{1,5})?$/i.test(origin)) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+function buildReportCorsHeaders(request: Request, env: Env): {
+  allowed: boolean;
+  headers: Record<string, string>;
+} {
+  const origin = request.headers.get('Origin');
+  if (origin) {
+    if (!isAllowedReportOrigin(origin, env)) {
+      return {
+        allowed: false,
+        headers: {
+          ...SECURITY_HEADERS,
+          Vary: 'Origin',
+        },
+      };
+    }
+    return {
+      allowed: true,
+      headers: {
+        ...SECURITY_HEADERS,
+        'Access-Control-Allow-Origin': origin,
+        'Access-Control-Allow-Methods': 'POST, OPTIONS',
+        'Access-Control-Allow-Headers': 'Content-Type, Accept',
+        Vary: 'Origin',
+      },
+    };
+  }
+
+  return {
+    allowed: true,
+    headers: {
+      ...SECURITY_HEADERS,
+      'Access-Control-Allow-Origin': 'https://vaultai.itsstoic.online',
+      'Access-Control-Allow-Methods': 'POST, OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type, Accept',
+      Vary: 'Origin',
+    },
+  };
+}
+
+function checkIsolateRateLimit(clientIp: string): boolean {
+  const bucket = Math.floor(Date.now() / 3_600_000);
+  if (isolateHourlyRateMap.size >= ISOLATE_RATE_MAP_MAX_ENTRIES) {
+    for (const [key, entry] of isolateHourlyRateMap) {
+      if (entry.bucket !== bucket) {
+        isolateHourlyRateMap.delete(key);
+      }
+      if (isolateHourlyRateMap.size < ISOLATE_RATE_MAP_MAX_ENTRIES) break;
+    }
+    if (isolateHourlyRateMap.size >= ISOLATE_RATE_MAP_MAX_ENTRIES) {
+      isolateHourlyRateMap.clear();
+    }
+  }
+
+  const current = isolateHourlyRateMap.get(clientIp);
+  if (!current || current.bucket !== bucket) {
+    isolateHourlyRateMap.set(clientIp, { count: 1, bucket });
+    return true;
+  }
+  if (current.count >= MAX_ISOLATE_REPORTS_PER_HOUR) {
+    return false;
+  }
+  current.count += 1;
+  return true;
+}
+
+async function readUtf8BodyBounded(
+  request: Request,
+  maxBytes: number,
+): Promise<{ ok: true; text: string } | { ok: false; error: string }> {
+  const contentLengthHeader = Number(request.headers.get('content-length') ?? '0');
+  if (Number.isFinite(contentLengthHeader) && contentLengthHeader > maxBytes) {
+    return { ok: false, error: 'Payload too large' };
+  }
+
+  if (!request.body) {
+    return { ok: true, text: '' };
+  }
+
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        return { ok: false, error: 'Payload too large' };
+      }
+      chunks.push(value);
+    }
+  } catch {
+    return { ok: false, error: 'Failed to read request body' };
+  }
+
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return { ok: true, text: new TextDecoder().decode(merged) };
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
-    if (request.method === 'OPTIONS') {
-      return new Response(null, { status: 204, headers: CORS_HEADERS });
-    }
-
     const url = new URL(request.url);
+
+    if (request.method === 'OPTIONS') {
+      if (url.pathname === '/v1/report-broken') {
+        const cors = buildReportCorsHeaders(request, env);
+        return new Response(null, {
+          status: cors.allowed ? 204 : 403,
+          headers: cors.headers,
+        });
+      }
+      return new Response(null, { status: 204, headers: SELECTORS_CORS_HEADERS });
+    }
 
     if (url.pathname === '/v1/selectors') {
       if (request.method !== 'GET') {
         return new Response(JSON.stringify({ ok: false, error: 'Method Not Allowed' }), {
           status: 405,
-          headers: { ...CORS_HEADERS, 'Content-Type': 'application/json', Allow: 'GET, OPTIONS' },
+          headers: { ...SELECTORS_CORS_HEADERS, 'Content-Type': 'application/json', Allow: 'GET, OPTIONS' },
         });
       }
 
@@ -162,7 +308,7 @@ export default {
       return new Response(body, {
         status: 200,
         headers: {
-          ...CORS_HEADERS,
+          ...SELECTORS_CORS_HEADERS,
           'Content-Type': 'application/json; charset=utf-8',
           'Cache-Control': 'public, max-age=3600',
         },
@@ -170,107 +316,190 @@ export default {
     }
 
     if (url.pathname === '/v1/report-broken') {
+      const cors = buildReportCorsHeaders(request, env);
+      if (!cors.allowed) {
+        return new Response(JSON.stringify({ ok: false, error: 'Origin not allowed' }), {
+          status: 403,
+          headers: { ...cors.headers, 'Content-Type': 'application/json' },
+        });
+      }
+
       if (request.method !== 'POST') {
         return new Response(JSON.stringify({ ok: false, error: 'Method Not Allowed' }), {
           status: 405,
-          headers: { ...CORS_HEADERS, 'Content-Type': 'application/json', Allow: 'POST, OPTIONS' },
+          headers: { ...cors.headers, 'Content-Type': 'application/json', Allow: 'POST, OPTIONS' },
         });
       }
 
-      const contentLengthHeader = Number(request.headers.get('content-length') ?? '0');
-      if (Number.isFinite(contentLengthHeader) && contentLengthHeader > MAX_REPORT_BODY_BYTES) {
-        return new Response(JSON.stringify({ ok: false, error: 'Payload too large' }), {
-          status: 413,
-          headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' },
+      const bodyResult = await readUtf8BodyBounded(request, MAX_REPORT_BODY_BYTES);
+      if (!bodyResult.ok) {
+        return new Response(JSON.stringify({ ok: false, error: bodyResult.error }), {
+          status: bodyResult.error === 'Payload too large' ? 413 : 400,
+          headers: { ...cors.headers, 'Content-Type': 'application/json' },
         });
       }
 
-      const rawBody = await request.text();
-      const bodyBytes = new TextEncoder().encode(rawBody).byteLength;
-      if (bodyBytes > MAX_REPORT_BODY_BYTES) {
-        return new Response(JSON.stringify({ ok: false, error: 'Payload too large' }), {
-          status: 413,
-          headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' },
-        });
-      }
-
-      let report: { platform?: string; details?: string } | null = null;
+      let report: {
+        category?: string;
+        platform?: string;
+        details?: string;
+        email?: string;
+        orderId?: string;
+      } | null = null;
       try {
-        report = JSON.parse(rawBody) as { platform?: string; details?: string };
+        report = JSON.parse(bodyResult.text) as {
+          category?: string;
+          platform?: string;
+          details?: string;
+          email?: string;
+          orderId?: string;
+        };
       } catch {
         return new Response(JSON.stringify({ ok: false, error: 'Invalid JSON' }), {
           status: 400,
-          headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' },
+          headers: { ...cors.headers, 'Content-Type': 'application/json' },
         });
       }
 
-      const platform = String(report?.platform ?? '').toLowerCase();
+      if (
+        report?.category !== undefined &&
+        (typeof report.category !== 'string' || !ALLOWED_REPORT_CATEGORIES.has(report.category))
+      ) {
+        return new Response(JSON.stringify({ ok: false, error: 'Invalid report category' }), {
+          status: 400,
+          headers: { ...cors.headers, 'Content-Type': 'application/json' },
+        });
+      }
+
+      const category =
+        typeof report?.category === 'string' && ALLOWED_REPORT_CATEGORIES.has(report.category)
+          ? report.category
+          : 'broken-platform';
+
+      const platform = String(report?.platform ?? (category === 'license-support' ? 'other' : '')).toLowerCase();
       if (!ALLOWED_PLATFORMS.has(platform)) {
         return new Response(JSON.stringify({ ok: false, error: 'Invalid platform' }), {
           status: 400,
-          headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' },
+          headers: { ...cors.headers, 'Content-Type': 'application/json' },
         });
       }
 
-      const details = typeof report?.details === 'string' ? report.details.trim().slice(0, 1800) : '';
+      const email = typeof report?.email === 'string' ? report.email.trim().slice(0, 160) : '';
+      if (category === 'license-support' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        return new Response(
+          JSON.stringify({ ok: false, error: 'A valid reply email address is required for support inquiries' }),
+          {
+            status: 400,
+            headers: { ...cors.headers, 'Content-Type': 'application/json' },
+          },
+        );
+      }
+
+      const orderId = typeof report?.orderId === 'string' ? report.orderId.trim().slice(0, 80) : '';
+      const details = typeof report?.details === 'string' ? report.details.trim().slice(0, 1500) : '';
       if (!details) {
         return new Response(JSON.stringify({ ok: false, error: 'Report details are required' }), {
           status: 400,
-          headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' },
+          headers: { ...cors.headers, 'Content-Type': 'application/json' },
         });
       }
 
-      // Per-IP KV rate limiting to prevent KV write abuse
-      if (env.SELECTOR_KV) {
+      const rawIp =
+        request.headers.get('CF-Connecting-IP') ??
+        request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ??
+        request.headers.get('x-real-ip')?.trim() ??
+        'unknown';
+      const clientIp = rawIp.replace(/[^a-zA-Z0-9_.:-]/g, '').slice(0, 64) || 'unknown';
+
+      // Rate limit via Cloudflare Workers Rate Limiting API first (zero KV writes)
+      if (env.REPORT_RATE_LIMITER) {
         try {
-          const rawIp =
-            request.headers.get('CF-Connecting-IP') ??
-            request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ??
-            'unknown';
-          const clientIp = rawIp.replace(/[^a-zA-Z0-9_.:-]/g, '').slice(0, 64) || 'unknown';
-          const rateKey = `rl:${clientIp}:${Math.floor(Date.now() / 3_600_000)}`;
-          const count = Number((await env.SELECTOR_KV.get(rateKey)) ?? '0');
-          if (count >= MAX_REPORTS_PER_HOUR) {
+          const outcome = await env.REPORT_RATE_LIMITER.limit({ key: clientIp });
+          if (!outcome.success) {
             return new Response(JSON.stringify({ ok: false, error: 'Rate limit exceeded' }), {
               status: 429,
-              headers: { ...CORS_HEADERS, 'Content-Type': 'application/json', 'Retry-After': '3600' },
+              headers: { ...cors.headers, 'Content-Type': 'application/json', 'Retry-After': '60' },
             });
           }
-          await env.SELECTOR_KV.put(rateKey, String(count + 1), {
-            expirationTtl: 3600,
-          });
-
-          const uniqueSuffix =
-            typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-              ? crypto.randomUUID().slice(0, 8)
-              : Math.random().toString(36).slice(2, 10);
-          const key = `broken:${platform}:${Date.now()}:${uniqueSuffix}`;
-          await env.SELECTOR_KV.put(
-            key,
+        } catch (err) {
+          console.warn(
             JSON.stringify({
-              platform,
-              details,
-              reportedAt: new Date().toISOString(),
+              level: 'warn',
+              event: 'rate_limiter_error',
+              message: err instanceof Error ? err.message : String(err),
             }),
-            { expirationTtl: 60 * 60 * 24 * 30 },
           );
-        } catch {
-          return new Response(JSON.stringify({ ok: false, error: 'Storage quota temporarily unavailable' }), {
-            status: 503,
-            headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' },
-          });
         }
+      }
+
+      // Secondary per-isolate cap to protect KV daily write quota even when edge limiter is absent
+      if (!checkIsolateRateLimit(clientIp)) {
+        return new Response(JSON.stringify({ ok: false, error: 'Rate limit exceeded' }), {
+          status: 429,
+          headers: { ...cors.headers, 'Content-Type': 'application/json', 'Retry-After': '3600' },
+        });
+      }
+
+      if (!env.SELECTOR_KV) {
+        console.error(
+          JSON.stringify({
+            level: 'error',
+            event: 'report_storage_unbound',
+            category,
+            platform,
+          }),
+        );
+        return new Response(
+          JSON.stringify({
+            ok: false,
+            error: 'Report storage is temporarily unavailable. Please email support directly.',
+          }),
+          {
+            status: 503,
+            headers: { ...cors.headers, 'Content-Type': 'application/json' },
+          },
+        );
+      }
+
+      try {
+        const uniqueSuffix = crypto.randomUUID().slice(0, 8);
+        const keyPrefix = category === 'license-support' ? 'support' : `broken:${platform}`;
+        const key = `${keyPrefix}:${Date.now()}:${uniqueSuffix}`;
+        await env.SELECTOR_KV.put(
+          key,
+          JSON.stringify({
+            category,
+            platform,
+            ...(email ? { email } : {}),
+            ...(orderId ? { orderId } : {}),
+            details,
+            reportedAt: new Date().toISOString(),
+          }),
+          { expirationTtl: 60 * 60 * 24 * 30 },
+        );
+      } catch (err) {
+        console.error(
+          JSON.stringify({
+            level: 'error',
+            event: 'report_kv_write_failed',
+            message: err instanceof Error ? err.message : String(err),
+          }),
+        );
+        return new Response(JSON.stringify({ ok: false, error: 'Storage quota temporarily unavailable' }), {
+          status: 503,
+          headers: { ...cors.headers, 'Content-Type': 'application/json' },
+        });
       }
 
       return new Response(JSON.stringify({ ok: true }), {
         status: 202,
-        headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' },
+        headers: { ...cors.headers, 'Content-Type': 'application/json' },
       });
     }
 
     return new Response(JSON.stringify({ error: 'Not Found' }), {
       status: 404,
-      headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' },
+      headers: { ...SELECTORS_CORS_HEADERS, 'Content-Type': 'application/json' },
     });
   },
 };

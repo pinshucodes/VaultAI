@@ -11,7 +11,7 @@ const PBKDF2_ITERATIONS = 210_000;
 export const EncryptedVaultEnvelopeSchema = z.object({
   format: z.literal('vaultai-encrypted-backup-v1'),
   kdf: z.literal('PBKDF2-SHA256'),
-  iterations: z.number().int().min(100_000),
+  iterations: z.number().int().min(100_000).max(2_000_000),
   cipher: z.literal('AES-256-GCM'),
   saltBase64: z.string().min(16),
   ivBase64: z.string().min(12),

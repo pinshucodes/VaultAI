@@ -9,9 +9,6 @@ export const metadata: Metadata = {
   title: 'VaultAI — Local-First Multi-LLM Chat Exporter & Organiser',
   description:
     'Capture, organise, search, and export ChatGPT, Claude, Google Gemini, DeepSeek, Perplexity, Grok, and NotebookLM conversations cleanly in a zero-login Chrome & Edge Side Panel.',
-  alternates: {
-    canonical: '/',
-  },
   openGraph: {
     type: 'website',
     url: SITE_URL,

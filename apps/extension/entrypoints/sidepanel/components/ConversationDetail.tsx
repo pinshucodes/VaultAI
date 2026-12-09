@@ -62,8 +62,8 @@ import { consumeDailyPdfQuota } from '@/core/licensing/usage-quota';
 import type { Conversation, Folder } from '@/core/schema/conversation';
 import {
   NOTION_HOST_ORIGIN,
-  ensureOptionalHostPermission,
   getByokHostOrigin,
+  requestOptionalHostPermission,
 } from '@/core/security/permissions';
 import { sanitizeHttpUrl } from '@/core/security/sanitize';
 import { vaultSearch } from '@/core/search/indexer';
@@ -129,6 +129,7 @@ export function ConversationDetail({
   const [showMetaSection, setShowMetaSection] = useState(false);
   const [showExportOptions, setShowExportOptions] = useState(false);
   const [isAiBusy, setIsAiBusy] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [proPreview, setProPreview] = useState<ProPreviewPrompt | null>(null);
@@ -152,24 +153,27 @@ export function ConversationDetail({
 
   useEffect(() => {
     const incomingIds = conversation.messages.map((m) => m.id);
+    const incomingSet = new Set(incomingIds);
     if (prevConvIdRef.current !== conversation.id) {
       prevConvIdRef.current = conversation.id;
-      prevMsgIdsRef.current = new Set(incomingIds);
+      prevMsgIdsRef.current = incomingSet;
       setSelectedIds(new Set(incomingIds));
+      setConfirmDelete(false);
       setProPreview(null);
       setFeedback(null);
       setError(null);
       return;
     }
     const newlyAdded = incomingIds.filter((id) => !prevMsgIdsRef.current.has(id));
-    if (newlyAdded.length > 0) {
+    const hasRemoved = Array.from(prevMsgIdsRef.current).some((id) => !incomingSet.has(id));
+    if (newlyAdded.length > 0 || hasRemoved) {
       setSelectedIds((prev) => {
-        const next = new Set(prev);
+        const next = new Set(Array.from(prev).filter((id) => incomingSet.has(id)));
         newlyAdded.forEach((id) => next.add(id));
         return next;
       });
     }
-    prevMsgIdsRef.current = new Set(incomingIds);
+    prevMsgIdsRef.current = incomingSet;
   }, [conversation.id, conversation.messages]);
 
   const selectedList = useMemo(
@@ -230,7 +234,7 @@ export function ConversationDetail({
   const handleAutoTitleAndTag = async () => {
     if (!entitlements.canUseByokAiTag) {
       setProPreview({
-        feature: 'BYOK AI Auto-Title & Auto-Tag (Pro)',
+        feature: 'BYOK AI Auto-Title & Auto-Tag',
         description:
           'Automatically generate concise titles and up to 6 tags directly via your Gemini or OpenAI API key with automated secret redaction.',
       });
@@ -243,7 +247,7 @@ export function ConversationDetail({
     setIsAiBusy(true);
     setError(null);
     try {
-      await ensureOptionalHostPermission(
+      await requestOptionalHostPermission(
         getByokHostOrigin(byokConfig.provider),
         `${byokConfig.provider === 'gemini' ? 'Gemini' : 'OpenAI'} BYOK AI tagging`,
       );
@@ -472,13 +476,13 @@ export function ConversationDetail({
     }
     if (selectedList.length === 0) return;
     setError(null);
-    const cfg = await getNotionConfig();
-    if (!cfg) {
-      setError('Configure your Notion token & database ID in Settings first.');
-      return;
-    }
     try {
-      await ensureOptionalHostPermission(NOTION_HOST_ORIGIN, 'Notion Direct Push');
+      await requestOptionalHostPermission(NOTION_HOST_ORIGIN, 'Notion Direct Push');
+      const cfg = await getNotionConfig();
+      if (!cfg) {
+        setError('Configure your Notion token & database ID in Settings first.');
+        return;
+      }
       const res = await pushConversationToNotion(selectedConversation, cfg, undefined, {
         redactSecrets: exportOptions.redactSecrets,
       });
@@ -598,14 +602,36 @@ export function ConversationDetail({
             </a>
           )}
           {onDelete && (
-            <button
-              type="button"
-              onClick={() => void onDelete(conversation.id)}
-              className="rounded border border-slate-800 p-1 text-slate-400 hover:border-rose-500/40 hover:text-rose-400"
-              title="Delete conversation"
-            >
-              <Trash2 className="h-3 w-3" />
-            </button>
+            confirmDelete ? (
+              <div className="inline-flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfirmDelete(false);
+                    void onDelete(conversation.id);
+                  }}
+                  className="rounded border border-rose-500/50 bg-rose-500/20 px-1.5 py-0.5 text-[10px] font-medium text-rose-200 hover:bg-rose-500/30"
+                >
+                  Confirm
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmDelete(false)}
+                  className="rounded border border-slate-700 px-1.5 py-0.5 text-[10px] text-slate-300 hover:bg-slate-800"
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmDelete(true)}
+                className="rounded border border-slate-800 p-1 text-slate-400 hover:border-rose-500/40 hover:text-rose-400"
+                title="Delete conversation"
+              >
+                <Trash2 className="h-3 w-3" />
+              </button>
+            )
           )}
         </div>
       </div>
@@ -619,19 +645,13 @@ export function ConversationDetail({
             onClick={() => void handleAutoTitleAndTag()}
             className="shrink-0 inline-flex items-center gap-1 rounded border border-blue-500/40 bg-blue-500/15 px-1.5 py-0.5 text-[10px] text-blue-200 hover:bg-blue-500/25 disabled:opacity-50"
             title={
-              entitlements.canUseByokAiTag
-                ? byokConfig
-                  ? `Auto-title & tag via ${byokConfig.provider.toUpperCase()} BYOK`
-                  : 'Configure BYOK key in Settings'
-                : 'BYOK AI Auto-Title & Tag (Pro)'
+              byokConfig
+                ? `Auto-title & tag via ${byokConfig.provider.toUpperCase()} BYOK`
+                : 'Configure BYOK key in Settings'
             }
           >
-            {entitlements.canUseByokAiTag ? (
-              <Sparkles className="h-2.5 w-2.5" />
-            ) : (
-              <Lock className="h-2.5 w-2.5" />
-            )}
-            {isAiBusy ? 'Tagging…' : entitlements.canUseByokAiTag ? 'AI Tag' : 'AI Tag (Pro)'}
+            <Sparkles className="h-2.5 w-2.5" />
+            {isAiBusy ? 'Tagging…' : 'AI Tag'}
           </button>
         </div>
         <p className="mt-0.5 text-[11px] text-slate-400">

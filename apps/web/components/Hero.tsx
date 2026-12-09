@@ -66,6 +66,40 @@ const SUPPORTED_PLATFORMS = [
       </svg>
     ),
   },
+  {
+    name: 'Perplexity',
+    domain: 'perplexity.ai',
+    color: 'from-cyan-500/20 to-teal-500/20 text-cyan-300 border-cyan-500/30',
+    dotColor: 'bg-cyan-400',
+    icon: (
+      <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+        <path d="M12 3v18M5 8l7 4 7-4M5 16l7-4 7 4" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    ),
+  },
+  {
+    name: 'Grok',
+    domain: 'grok.com',
+    color: 'from-slate-500/20 to-zinc-500/20 text-slate-200 border-slate-500/40',
+    dotColor: 'bg-slate-200',
+    icon: (
+      <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+        <path d="M5 19L19 5M11 5h8v8" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    ),
+  },
+  {
+    name: 'NotebookLM',
+    domain: 'notebooklm.google.com',
+    color: 'from-violet-500/20 to-fuchsia-500/20 text-violet-300 border-violet-500/30',
+    dotColor: 'bg-violet-400',
+    icon: (
+      <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+        <rect x="4" y="4" width="16" height="16" rx="3" />
+        <path d="M8 9h8M8 13h8M8 17h5" strokeLinecap="round" />
+      </svg>
+    ),
+  },
 ];
 
 export default function Hero() {
@@ -327,11 +361,11 @@ export default function Hero() {
         </div>
 
         {/* Micro-Interaction Platform Bar */}
-        <div className="mt-12 sm:mt-14 pt-8 border-t border-slate-800/80 max-w-4xl mx-auto px-1">
+        <div className="mt-12 sm:mt-14 pt-8 border-t border-slate-800/80 max-w-6xl mx-auto px-1">
           <p className="text-[11px] sm:text-xs uppercase tracking-widest text-slate-400 font-semibold mb-4">
-            Unified Zero-Login Capture Across All Leading LLMs
+            Unified Zero-Login Capture Across All 7 Leading LLMs
           </p>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 sm:gap-2.5">
             {SUPPORTED_PLATFORMS.map((platform) => (
               <div
                 key={platform.name}

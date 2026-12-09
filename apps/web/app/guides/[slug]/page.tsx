@@ -24,6 +24,9 @@ export async function generateMetadata({
   return {
     title: guide.title,
     description: guide.metaDescription,
+    alternates: {
+      canonical: `/guides/${guide.slug}`,
+    },
   };
 }
 

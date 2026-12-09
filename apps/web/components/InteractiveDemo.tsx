@@ -35,7 +35,14 @@ const MOCK_CLAUDE_SECRET = ['sk', 'ant', 'api03', 'live9988112233'].join('-');
 interface MockConversation {
   id: string;
   title: string;
-  platform: 'claude' | 'chatgpt' | 'gemini' | 'deepseek';
+  platform:
+    | 'claude'
+    | 'chatgpt'
+    | 'gemini'
+    | 'deepseek'
+    | 'perplexity'
+    | 'grok'
+    | 'notebooklm';
   model: string;
   date: string;
   folder: string;
@@ -141,7 +148,7 @@ source_url: "https://claude.ai/chat/e482-auth-rotation"
 captured_at: "2026-11-22T06:50:00Z"
 tags: [auth, redis, security, typescript]
 folder: "Backend Architecture"
-vaultai_version: "1.2.0"
+vaultai_version: "1.0.0"
 ---
 
 # JWT Refresh Token Rotation with Redis Blacklist
@@ -163,7 +170,7 @@ source_url: "https://claude.ai/chat/e482-auth-rotation"
 captured_at: "2026-11-22T06:50:00Z"
 tags: [auth, redis, security, typescript]
 folder: "Backend Architecture"
-vaultai_version: "1.2.0"
+vaultai_version: "1.0.0"
 ---
 
 # JWT Refresh Token Rotation with Redis Blacklist
@@ -253,6 +260,7 @@ title: "Vector Search Index Optimization with HNSW in PostgreSQL"
 platform: "chatgpt"
 model: "ChatGPT-4o"
 tags: [pgvector, postgres, hnsw, sql]
+vaultai_version: "1.0.0"
 ---
 # Vector Search Index Optimization with HNSW`,
       redacted: `---
@@ -260,6 +268,7 @@ title: "Vector Search Index Optimization with HNSW in PostgreSQL"
 platform: "chatgpt"
 model: "ChatGPT-4o"
 tags: [pgvector, postgres, hnsw, sql]
+vaultai_version: "1.0.0"
 ---
 # Vector Search Index Optimization with HNSW`,
     },
@@ -328,6 +337,7 @@ title: "DeepSeek-R1 Math Reasoning: Complex Analysis Proof"
 platform: "deepseek"
 model: "DeepSeek-R1"
 tags: [math, deepseek, reasoning]
+vaultai_version: "1.0.0"
 ---
 # Complex Analysis Proof: Cauchy Integral Formula`,
       redacted: `---
@@ -335,6 +345,7 @@ title: "DeepSeek-R1 Math Reasoning: Complex Analysis Proof"
 platform: "deepseek"
 model: "DeepSeek-R1"
 tags: [math, deepseek, reasoning]
+vaultai_version: "1.0.0"
 ---
 # Complex Analysis Proof: Cauchy Integral Formula`,
     },
@@ -421,6 +432,7 @@ title: "Next.js 15 Server Actions with Optimistic UI & Zod"
 platform: "gemini"
 model: "Gemini 2.0 Flash"
 tags: [react19, nextjs, typescript]
+vaultai_version: "1.0.0"
 ---
 # React 19 Optimistic Server Actions`,
       redacted: `---
@@ -428,6 +440,7 @@ title: "Next.js 15 Server Actions with Optimistic UI & Zod"
 platform: "gemini"
 model: "Gemini 2.0 Flash"
 tags: [react19, nextjs, typescript]
+vaultai_version: "1.0.0"
 ---
 # React 19 Optimistic Server Actions`,
     },
@@ -456,6 +469,177 @@ Wrap Server Actions with useActionState and layer useOptimistic for zero-latency
 
 ## Continuation Instruction
 You are the next assistant picking up this session seamlessly. Do not repeat solved steps—confirm your understanding briefly and continue directly from the latest state above.`,
+  },
+  {
+    id: 'conv-5',
+    title: 'Perplexity Citation Audit: Solid-State Battery Benchmarks',
+    platform: 'perplexity',
+    model: 'Sonar Pro',
+    date: '4 days ago',
+    folder: 'Research & Citations',
+    tags: ['perplexity', 'citations', 'research'],
+    userPrompt: 'Compare cycle-life retention across recent sulfide vs oxide solid-state electrolytes with cited studies.',
+    aiResponse: {
+      cleanText:
+        'Preserved all numbered source citations [1][2] and comparison tables with zero broken reference links.',
+      redactedText:
+        'Preserved all numbered source citations [1][2] and comparison tables with zero broken reference links.',
+      codeSnippet: {
+        filename: 'citations_export.json',
+        language: 'json',
+        cleanCode: `{
+  "platform": "perplexity",
+  "citationsPreserved": 12,
+  "vaultai_version": "1.0.0"
+}`,
+        redactedCode: `{
+  "platform": "perplexity",
+  "citationsPreserved": 12,
+  "vaultai_version": "1.0.0"
+}`,
+      },
+    },
+    markdownPreview: {
+      clean: `---
+title: "Perplexity Citation Audit: Solid-State Battery Benchmarks"
+platform: "perplexity"
+model: "Sonar Pro"
+tags: [perplexity, citations, research]
+vaultai_version: "1.0.0"
+---
+# Solid-State Battery Benchmarks`,
+      redacted: `---
+title: "Perplexity Citation Audit: Solid-State Battery Benchmarks"
+platform: "perplexity"
+model: "Sonar Pro"
+tags: [perplexity, citations, research]
+vaultai_version: "1.0.0"
+---
+# Solid-State Battery Benchmarks`,
+    },
+    katexPreview: {
+      mathTitle: 'Coulombic Efficiency Retention',
+      renderedFormula: 'CE = Q_discharge / Q_charge ≥ 99.94%',
+      rawEquation: 'CE = \\frac{Q_{\\text{discharge}}}{Q_{\\text{charge}}} \\ge 99.94\\%',
+      explanation: 'KaTeX equations exported cleanly alongside Perplexity numbered sources.',
+    },
+    zipFiles: [{ name: 'citations_export.json', size: '0.9 KB', type: 'JSON' }],
+    contextHandoff: `# CONTEXT.md — Perplexity Citation Audit
+
+## Session Metadata
+- **Origin Platform:** PERPLEXITY (Sonar Pro)
+- **Captured Turns:** 2 (1 user / 1 assistant)
+- **Tags:** #perplexity, #citations, #research`,
+  },
+  {
+    id: 'conv-6',
+    title: 'Grok-3 Rust Zero-Copy Parser Benchmarks',
+    platform: 'grok',
+    model: 'Grok-3',
+    date: '5 days ago',
+    folder: 'Systems Engineering',
+    tags: ['grok', 'rust', 'simd'],
+    userPrompt: 'Optimize this nom parser to avoid heap allocations on hot streaming frames.',
+    aiResponse: {
+      cleanText:
+        'Replaced owned String buffers with borrowed &[u8] slices inside the frame header parser.',
+      redactedText:
+        'Replaced owned String buffers with borrowed &[u8] slices inside the frame header parser.',
+      codeSnippet: {
+        filename: 'frame_parser.rs',
+        language: 'rust',
+        cleanCode: `pub fn parse_header(input: &[u8]) -> Option<(&[u8], &[u8])> {
+  input.split_at_checked(4)
+}`,
+        redactedCode: `pub fn parse_header(input: &[u8]) -> Option<(&[u8], &[u8])> {
+  input.split_at_checked(4)
+}`,
+      },
+    },
+    markdownPreview: {
+      clean: `---
+title: "Grok-3 Rust Zero-Copy Parser Benchmarks"
+platform: "grok"
+model: "Grok-3"
+tags: [grok, rust, simd]
+vaultai_version: "1.0.0"
+---
+# Rust Zero-Copy Parser Benchmarks`,
+      redacted: `---
+title: "Grok-3 Rust Zero-Copy Parser Benchmarks"
+platform: "grok"
+model: "Grok-3"
+tags: [grok, rust, simd]
+vaultai_version: "1.0.0"
+---
+# Rust Zero-Copy Parser Benchmarks`,
+    },
+    katexPreview: {
+      mathTitle: 'Zero-Copy Throughput Bound',
+      renderedFormula: 'BW = L_frame / t_parse ≈ 14.2 GB/s',
+      rawEquation: 'BW = \\frac{L_{\\text{frame}}}{t_{\\text{parse}}} \\approx 14.2\\text{ GB/s}',
+      explanation: 'Eliminating heap copies saturates single-core L1 cache bandwidth.',
+    },
+    zipFiles: [{ name: 'frame_parser.rs', size: '0.6 KB', type: 'Rust' }],
+    contextHandoff: `# CONTEXT.md — Grok-3 Rust Zero-Copy Parser Benchmarks
+
+## Session Metadata
+- **Origin Platform:** GROK (Grok-3)
+- **Captured Turns:** 2 (1 user / 1 assistant)
+- **Tags:** #grok, #rust, #simd`,
+  },
+  {
+    id: 'conv-7',
+    title: 'NotebookLM Literature Synthesis: Distributed Consensus',
+    platform: 'notebooklm',
+    model: 'NotebookLM',
+    date: 'Last week',
+    folder: 'Paper Notes',
+    tags: ['notebooklm', 'raft', 'paxos'],
+    userPrompt: 'Synthesize safety invariants across the uploaded Raft and Flexible Paxos PDFs.',
+    aiResponse: {
+      cleanText:
+        'Extracted grounded source synthesis and inline PDF citation notes cleanly for Obsidian.',
+      redactedText:
+        'Extracted grounded source synthesis and inline PDF citation notes cleanly for Obsidian.',
+      codeSnippet: {
+        filename: 'quorum_check.ts',
+        language: 'typescript',
+        cleanCode: `export const hasQuorumOverlap = (q1: number, q2: number, n: number) => q1 + q2 > n;`,
+        redactedCode: `export const hasQuorumOverlap = (q1: number, q2: number, n: number) => q1 + q2 > n;`,
+      },
+    },
+    markdownPreview: {
+      clean: `---
+title: "NotebookLM Literature Synthesis: Distributed Consensus"
+platform: "notebooklm"
+model: "NotebookLM"
+tags: [notebooklm, raft, paxos]
+vaultai_version: "1.0.0"
+---
+# Distributed Consensus Synthesis`,
+      redacted: `---
+title: "NotebookLM Literature Synthesis: Distributed Consensus"
+platform: "notebooklm"
+model: "NotebookLM"
+tags: [notebooklm, raft, paxos]
+vaultai_version: "1.0.0"
+---
+# Distributed Consensus Synthesis`,
+    },
+    katexPreview: {
+      mathTitle: 'Flexible Paxos Quorum Intersection',
+      renderedFormula: '|Q₁| + |Q₂| > N',
+      rawEquation: '|Q_1| + |Q_2| > N',
+      explanation: 'Any Phase-1 and Phase-2 quorum intersection preserves safety.',
+    },
+    zipFiles: [{ name: 'quorum_check.ts', size: '0.4 KB', type: 'TypeScript' }],
+    contextHandoff: `# CONTEXT.md — NotebookLM Literature Synthesis
+
+## Session Metadata
+- **Origin Platform:** NOTEBOOKLM
+- **Captured Turns:** 2 (1 user / 1 assistant)
+- **Tags:** #notebooklm, #raft, #paxos`,
   },
 ];
 
@@ -578,6 +762,7 @@ title: "Distributed Mutex Lock with Redlock Algorithm in Go"
 platform: "claude"
 model: "Claude 3.7 Sonnet"
 tags: [redis, golang, concurrency, redlock]
+vaultai_version: "1.0.0"
 ---
 # Distributed Mutex Lock with Redlock Algorithm in Go`,
           redacted: `---
@@ -585,6 +770,7 @@ title: "Distributed Mutex Lock with Redlock Algorithm in Go"
 platform: "claude"
 model: "Claude 3.7 Sonnet"
 tags: [redis, golang, concurrency, redlock]
+vaultai_version: "1.0.0"
 ---
 # Distributed Mutex Lock with Redlock Algorithm in Go`,
         },
@@ -634,6 +820,12 @@ You are the next assistant picking up this session seamlessly. Do not repeat sol
         return { label: 'DeepSeek', bg: 'bg-indigo-500/10 text-indigo-400 border-indigo-500/20' };
       case 'gemini':
         return { label: 'Gemini', bg: 'bg-blue-500/10 text-blue-400 border-blue-500/20' };
+      case 'perplexity':
+        return { label: 'Perplexity', bg: 'bg-cyan-500/10 text-cyan-300 border-cyan-500/20' };
+      case 'grok':
+        return { label: 'Grok', bg: 'bg-slate-700/40 text-slate-200 border-slate-600' };
+      case 'notebooklm':
+        return { label: 'NotebookLM', bg: 'bg-violet-500/10 text-violet-300 border-violet-500/20' };
       default:
         return { label: platform, bg: 'bg-slate-800 text-slate-300 border-slate-700' };
     }
@@ -796,6 +988,9 @@ You are the next assistant picking up this session seamlessly. Do not repeat sol
                     { id: 'chatgpt', label: 'ChatGPT' },
                     { id: 'deepseek', label: 'DeepSeek' },
                     { id: 'gemini', label: 'Gemini' },
+                    { id: 'perplexity', label: 'Perplexity' },
+                    { id: 'grok', label: 'Grok' },
+                    { id: 'notebooklm', label: 'NotebookLM' },
                   ].map((p) => (
                     <button
                       key={p.id}

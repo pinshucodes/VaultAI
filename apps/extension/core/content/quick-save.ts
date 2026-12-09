@@ -2,6 +2,7 @@ import {
   extractCanonicalExternalId,
   extractStructuralFallback,
   hasCanonicalThreadId,
+  isActivelyStreaming,
   isThreadPotentiallyTruncated,
   scrollAndStabilizeContainer,
 } from '../adapters/dom-utils';
@@ -13,30 +14,17 @@ import type {
   VaultMessage,
 } from '../messaging/protocol';
 import type { CapturedConversationInput } from '../schema/conversation';
-import { DEFAULT_SETTINGS, getSettings, SETTINGS_KEY } from '../storage/settings';
+import {
+  DEFAULT_SETTINGS,
+  SETTINGS_KEY,
+  getSettings,
+  normalizeVaultSettings,
+} from '../storage/settings';
 import { startManualContainerPicker } from './manual-picker';
 import { initSlashCommandPalette } from './slash-palette';
 
 const HOST_ID = 'vaultai-quick-save-host';
 const TOAST_HOST_ID = 'vaultai-page-toast-host';
-const STREAMING_INDICATOR_SELECTOR = [
-  'button[data-testid="stop-button"]',
-  'button[aria-label*="Stop streaming" i]',
-  'button[aria-label*="Stop response" i]',
-  'button[aria-label*="Stop generating" i]',
-  '[data-is-streaming="true"]',
-  '.result-streaming',
-  'main [aria-busy="true"]',
-  '[role="main"] [aria-busy="true"]',
-].join(', ');
-
-function isActivelyStreaming(): boolean {
-  try {
-    return document.querySelector(STREAMING_INDICATOR_SELECTOR) !== null;
-  } catch {
-    return false;
-  }
-}
 
 export function showPageCaptureToast(message: string, ok: boolean): void {
   document.getElementById(TOAST_HOST_ID)?.remove();
@@ -68,6 +56,7 @@ export function showPageCaptureToast(message: string, ok: boolean): void {
 
 interface QuickSaveResult {
   potentiallyTruncated: boolean;
+  isPartial: boolean;
   messageCount: number;
 }
 
@@ -231,9 +220,20 @@ function mountQuickSaveButton(
       try {
         const res = await onSave({ fullScroll });
         if (isUnmounted) return;
-        button.textContent = `Saved ✓`;
+        button.textContent = res.isPartial ? 'Saved partial ✓' : 'Saved ✓';
         pill.setAttribute('data-state', 'saved');
-        warnBar.style.display = res.potentiallyTruncated ? 'flex' : 'none';
+        if (res.potentiallyTruncated || res.isPartial) {
+          warnText.textContent =
+            res.potentiallyTruncated && res.isPartial
+              ? 'AI still streaming & earlier turns scrolled off-screen.'
+              : res.potentiallyTruncated
+                ? 'Earlier turns scrolled off-screen.'
+                : 'AI still streaming — captured partial draft.';
+          fullScrollBtn.style.display = res.potentiallyTruncated ? '' : 'none';
+          warnBar.style.display = 'flex';
+        } else {
+          warnBar.style.display = 'none';
+        }
       } catch {
         if (isUnmounted) return;
         button.textContent = 'Save failed';
@@ -354,6 +354,7 @@ export async function initContentEnhancements(adapter: PlatformAdapter): Promise
       const potentiallyTruncated = options?.fullScroll
         ? false
         : isThreadPotentiallyTruncated(document);
+      const isPartial = isActivelyStreaming(document);
 
       let payload: CapturedConversationInput | undefined;
       if (!adapter.detectConversation(document, startHref, overrides)) {
@@ -398,6 +399,7 @@ export async function initContentEnhancements(adapter: PlatformAdapter): Promise
       const res = (await chrome.runtime.sendMessage({
         type: 'UPSERT_CONVERSATION_DIRECT',
         payload,
+        ...(isPartial ? { isPartial: true } : {}),
       } satisfies VaultMessage)) as CaptureActiveTabResponse | ErrorResponse;
 
       if (!res?.ok) {
@@ -406,6 +408,7 @@ export async function initContentEnhancements(adapter: PlatformAdapter): Promise
 
       return {
         potentiallyTruncated,
+        isPartial,
         messageCount: payload.messages.length,
       };
     } finally {
@@ -526,9 +529,7 @@ export async function initContentEnhancements(adapter: PlatformAdapter): Promise
   ) => {
     if (disposed || areaName !== 'local' || !changes[SETTINGS_KEY]) return;
     seenStorageChange = true;
-    const raw = changes[SETTINGS_KEY].newValue as Partial<typeof DEFAULT_SETTINGS> | undefined;
-    const next = { ...DEFAULT_SETTINGS, ...(raw ?? {}) };
-    applySettings(next);
+    applySettings(normalizeVaultSettings(changes[SETTINGS_KEY].newValue));
   };
 
   const handleNavigation = () => {
